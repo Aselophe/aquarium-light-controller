@@ -1,0 +1,12 @@
+{
+  "domain": "aquarium_light",
+  "name": "Aquarium Light Controller",
+  "codeowners": [],
+  "config_flow": true,
+  "dependencies": [],
+  "documentation": "https://www.home-assistant.io/integrations/light/",
+  "integration_type": "service",
+  "iot_class": "calculated",
+  "requirements": [],
+  "version": "1.0.0"
+}

@@ -1,0 +1,100 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Aquarium Light Controller",
+        "description": "Choisissez la lampe d'aquarium à piloter. Trois profils (Normal, Entretien, Anti-algues) sont créés par défaut et modifiables ensuite dans les options de l'intégration.",
+        "data": {
+          "light_entity": "Lampe de l'aquarium"
+        },
+        "data_description": {
+          "light_entity": "Entité du domaine light, par exemple light.aquarium_lampe."
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "Cette lampe est déjà pilotée par Aquarium Light Controller."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Options de l'aquarium",
+        "description": "Que souhaitez-vous modifier ?",
+        "menu_options": {
+          "edit_json": "Éditer les profils (JSON)",
+          "add_point": "Ajouter ou modifier un point horaire",
+          "remove_point": "Supprimer des points horaires",
+          "light": "Changer la lampe pilotée"
+        }
+      },
+      "edit_json": {
+        "title": "Éditer les profils",
+        "description": "Format : {\"Nom du profil\": {\"HH:MM\": luminosité 0-255, ...}, ...}. Entre le dernier point de la journée et le premier, la valeur du dernier point est maintenue. Supprimez un profil en retirant son bloc, créez-en un en ajoutant un nouveau bloc.",
+        "data": {
+          "profiles_json": "Profils (JSON)"
+        }
+      },
+      "add_point": {
+        "title": "Ajouter ou modifier un point horaire",
+        "description": "Choisissez un profil existant ou tapez un nouveau nom pour créer un profil. Si l'heure existe déjà dans le profil, sa luminosité est remplacée.",
+        "data": {
+          "profile_name": "Profil",
+          "point_time": "Heure (HH:MM)",
+          "point_brightness": "Luminosité (0-255)"
+        }
+      },
+      "remove_point": {
+        "title": "Supprimer des points horaires",
+        "description": "Cochez les points à supprimer. Un profil qui n'a plus aucun point est supprimé.",
+        "data": {
+          "points": "Points"
+        }
+      },
+      "light": {
+        "title": "Lampe pilotée",
+        "description": "Choisissez la lampe que le cycle automatique doit commander.",
+        "data": {
+          "light_entity": "Lampe de l'aquarium"
+        }
+      }
+    },
+    "error": {
+      "invalid_json": "JSON invalide ({detail}).",
+      "invalid_structure": "Structure invalide : chaque profil doit être un objet {\"HH:MM\": luminosité} ({detail}).",
+      "invalid_time": "Heure invalide : « {detail} ». Format attendu HH:MM entre 00:00 et 23:59.",
+      "invalid_brightness": "Luminosité invalide ({detail}) : entier attendu entre 0 et 255.",
+      "duplicate_time": "Heure en double ({detail}).",
+      "empty_profile": "Le profil « {detail} » ne contient aucun point horaire.",
+      "invalid_name": "Nom de profil invalide ou en double {detail}.",
+      "no_profile": "Au moins un profil est nécessaire.",
+      "already_configured": "Cette lampe est déjà pilotée par une autre instance."
+    }
+  },
+  "entity": {
+    "select": {
+      "active_profile": {
+        "name": "Profil de courbe"
+      }
+    },
+    "switch": {
+      "auto_cycle": {
+        "name": "Cycle automatique"
+      }
+    },
+    "sensor": {
+      "calculated_brightness": {
+        "name": "Luminosité calculée",
+        "state_attributes": {
+          "profil_actif": { "name": "Profil actif" },
+          "valeur_exacte": { "name": "Valeur exacte" },
+          "point_precedent": { "name": "Point précédent" },
+          "point_suivant": { "name": "Point suivant" },
+          "cycle_automatique": { "name": "Cycle automatique" },
+          "derniere_valeur_envoyee": { "name": "Dernière valeur envoyée" },
+          "lampe": { "name": "Lampe" }
+        }
+      }
+    }
+  }
+}
