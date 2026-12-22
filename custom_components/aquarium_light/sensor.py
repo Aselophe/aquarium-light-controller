@@ -13,7 +13,8 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from .const import MOON_ROLE
 from .curve import format_time
 from .engine import PHASES, Lamp
-from .entity import AquariumEntity, LampEntity, label
+from .entity import AquariumEntity, LampEntity
+from .labels import label
 
 if TYPE_CHECKING:
     from . import AquariumConfigEntry
@@ -82,7 +83,7 @@ class ChannelIntensitySensor(LampEntity, SensorEntity):
         self.index = index
         self.channel = lamp.channels[index]
         self._attr_unique_id = f"{lamp.lamp_id}_{index}_intensity"
-        self._attr_translation_placeholders = {"role": label(coordinator, self.channel.role)}
+        self._attr_translation_placeholders = {"role": label(coordinator.hass, self.channel.role)}
 
     @property
     def native_value(self) -> float | None:

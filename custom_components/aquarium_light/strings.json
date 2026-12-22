@@ -2,73 +2,41 @@
   "config": {
     "step": {
       "user": {
-        "title": "Aquarium Light Controller",
-        "description": "Choisissez la lampe d'aquarium à piloter. Trois profils (Normal, Entretien, Anti-algues) sont créés par défaut et modifiables ensuite dans les options de l'intégration.",
+        "title": "New aquarium",
+        "description": "Name the aquarium and pick the water type: it provides suitable starting programs, which you can change later.",
         "data": {
-          "light_entity": "Lampe de l'aquarium"
+          "name": "Aquarium name",
+          "water_type": "Water type"
+        }
+      },
+      "lamp": {
+        "title": "Lamp",
+        "description": "Pick one or more `light` entities that make up this lamp (for example one entity per channel, or a single colour entity).",
+        "data": {
+          "lamp_name": "Lamp name",
+          "lights": "Light entities"
+        }
+      },
+      "channel": {
+        "title": "Channel {index}",
+        "description": "**{entity}** – component **{component}**. Pick this channel's role: it follows that role's curve in the program. \"Not used\" skips this component.",
+        "data": {
+          "role": "Role",
+          "scale": "Scale",
+          "offset_min": "Time offset"
         },
         "data_description": {
-          "light_entity": "Entité du domaine light, par exemple light.aquarium_lampe."
-        }
-      }
-    },
-    "abort": {
-      "already_configured": "Cette lampe est déjà pilotée par Aquarium Light Controller."
-    }
-  },
-  "options": {
-    "step": {
-      "init": {
-        "title": "Options de l'aquarium",
-        "description": "Que souhaitez-vous modifier ?",
-        "menu_options": {
-          "edit_json": "Éditer les profils (JSON)",
-          "add_point": "Ajouter ou modifier un point horaire",
-          "remove_point": "Supprimer des points horaires",
-          "light": "Changer la lampe pilotée"
-        }
-      },
-      "edit_json": {
-        "title": "Éditer les profils",
-        "description": "Format : {\"Nom du profil\": {\"HH:MM\": luminosité 0-255, ...}, ...}. Entre le dernier point de la journée et le premier, la valeur du dernier point est maintenue. Supprimez un profil en retirant son bloc, créez-en un en ajoutant un nouveau bloc.",
-        "data": {
-          "profiles_json": "Profils (JSON)"
-        }
-      },
-      "add_point": {
-        "title": "Ajouter ou modifier un point horaire",
-        "description": "Choisissez un profil existant ou tapez un nouveau nom pour créer un profil. Si l'heure existe déjà dans le profil, sa luminosité est remplacée.",
-        "data": {
-          "profile_name": "Profil",
-          "point_time": "Heure (HH:MM)",
-          "point_brightness": "Luminosité (0-255)"
-        }
-      },
-      "remove_point": {
-        "title": "Supprimer des points horaires",
-        "description": "Cochez les points à supprimer. Un profil qui n'a plus aucun point est supprimé.",
-        "data": {
-          "points": "Points"
-        }
-      },
-      "light": {
-        "title": "Lampe pilotée",
-        "description": "Choisissez la lampe que le cycle automatique doit commander.",
-        "data": {
-          "light_entity": "Lampe de l'aquarium"
+          "scale": "Percentage of the curve applied to this channel.",
+          "offset_min": "Minutes: positive = later, negative = earlier."
         }
       }
     },
     "error": {
-      "invalid_json": "JSON invalide ({detail}).",
-      "invalid_structure": "Structure invalide : chaque profil doit être un objet {\"HH:MM\": luminosité} ({detail}).",
-      "invalid_time": "Heure invalide : « {detail} ». Format attendu HH:MM entre 00:00 et 23:59.",
-      "invalid_brightness": "Luminosité invalide ({detail}) : entier attendu entre 0 et 255.",
-      "duplicate_time": "Heure en double ({detail}).",
-      "empty_profile": "Le profil « {detail} » ne contient aucun point horaire.",
-      "invalid_name": "Nom de profil invalide ou en double {detail}.",
-      "no_profile": "Au moins un profil est nécessaire.",
-      "already_configured": "Cette lampe est déjà pilotée par une autre instance."
+      "no_light": "Pick at least one light entity.",
+      "light_unavailable": "An entity is unavailable or missing: its colour mode cannot be detected.",
+      "light_in_use": "One of these entities is already used by another lamp.",
+      "no_channel": "At least one channel needs a role.",
+      "invalid_name": "Invalid name."
     }
   },
   "entity": {
@@ -128,6 +96,64 @@
     },
     "aquarium_not_loaded": {
       "message": "Aquarium not found or not loaded: {aquarium}"
+    }
+  },
+  "config_subentries": {
+    "lamp": {
+      "initiate_flow": {
+        "user": "Add lamp",
+        "reconfigure": "Reconfigure lamp"
+      },
+      "entry_type": "Lamp",
+      "step": {
+        "lamp": {
+          "title": "Lamp",
+          "description": "Pick one or more `light` entities that make up this lamp (for example one entity per channel, or a single colour entity).",
+          "data": {
+            "lamp_name": "Lamp name",
+            "lights": "Light entities"
+          }
+        },
+        "channel": {
+          "title": "Channel {index}",
+          "description": "**{entity}** – component **{component}**. Pick this channel's role: it follows that role's curve in the program. \"Not used\" skips this component.",
+          "data": {
+            "role": "Role",
+            "scale": "Scale",
+            "offset_min": "Time offset"
+          },
+          "data_description": {
+            "scale": "Percentage of the curve applied to this channel.",
+            "offset_min": "Minutes: positive = later, negative = earlier."
+          }
+        }
+      },
+      "error": {
+        "no_light": "Pick at least one light entity.",
+        "light_unavailable": "An entity is unavailable or missing: its colour mode cannot be detected.",
+        "light_in_use": "One of these entities is already used by another lamp.",
+        "no_channel": "At least one channel needs a role."
+      }
+    }
+  },
+  "selector": {
+    "role": {
+      "options": {
+        "white": "White",
+        "blue": "Blue",
+        "actinic": "Actinic",
+        "red": "Red",
+        "green": "Green",
+        "uv": "UV",
+        "moon": "Moon (night)",
+        "none": "Not used"
+      }
+    },
+    "water_type": {
+      "options": {
+        "freshwater": "Freshwater",
+        "saltwater": "Saltwater"
+      }
     }
   }
 }

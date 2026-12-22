@@ -8,43 +8,10 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from .const import CONF_WATER_TYPE, DOMAIN
 from .coordinator import AquariumCoordinator
 from .engine import ChannelValue, Lamp
+from .labels import label
 
 MANUFACTURER = "Aquarium Light Controller"
 VERSION = "2.0.0"
-
-_LABELS = {
-    "fr": {
-        "freshwater": "Aquarium eau douce",
-        "saltwater": "Aquarium eau de mer",
-        "lamp": "Lampe",
-        "white": "blanc",
-        "blue": "bleu",
-        "actinic": "actinique",
-        "red": "rouge",
-        "green": "vert",
-        "uv": "UV",
-        "moon": "lune",
-    },
-    "en": {
-        "freshwater": "Freshwater aquarium",
-        "saltwater": "Saltwater aquarium",
-        "lamp": "Lamp",
-        "white": "white",
-        "blue": "blue",
-        "actinic": "actinic",
-        "red": "red",
-        "green": "green",
-        "uv": "UV",
-        "moon": "moon",
-    },
-}
-
-
-def label(coordinator: AquariumCoordinator, key: str) -> str:
-    """Libellé dans la langue de Home Assistant (fr ou en) ; une clé inconnue est rendue telle quelle."""
-    language = (coordinator.hass.config.language or "en").split("-")[0]
-    return _LABELS.get(language, _LABELS["en"]).get(key, key)
-
 
 class AquariumEntity(CoordinatorEntity[AquariumCoordinator]):
     """Entité de l'appareil « aquarium »."""
@@ -60,7 +27,7 @@ class AquariumEntity(CoordinatorEntity[AquariumCoordinator]):
             identifiers={(DOMAIN, entry.entry_id)},
             name=entry.title,
             manufacturer=MANUFACTURER,
-            model=label(coordinator, entry.options.get(CONF_WATER_TYPE, "freshwater")),
+            model=label(coordinator.hass, entry.options.get(CONF_WATER_TYPE, "freshwater")),
             sw_version=VERSION,
             entry_type=DeviceEntryType.SERVICE,
         )
@@ -80,7 +47,7 @@ class LampEntity(CoordinatorEntity[AquariumCoordinator]):
             identifiers={(DOMAIN, lamp.lamp_id)},
             name=lamp.name,
             manufacturer=MANUFACTURER,
-            model=label(coordinator, "lamp"),
+            model=label(coordinator.hass, "lamp"),
             sw_version=VERSION,
             via_device=(DOMAIN, coordinator.config_entry.entry_id),
             entry_type=DeviceEntryType.SERVICE,
