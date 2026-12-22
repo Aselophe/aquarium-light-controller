@@ -1,12 +1,13 @@
 {
   "domain": "aquarium_light",
   "name": "Aquarium Light Controller",
-  "codeowners": [],
+  "codeowners": ["@Aselophe"],
   "config_flow": true,
   "dependencies": [],
-  "documentation": "https://www.home-assistant.io/integrations/light/",
-  "integration_type": "service",
+  "documentation": "https://github.com/Aselophe/aquarium-light-controller",
+  "integration_type": "hub",
   "iot_class": "calculated",
+  "issue_tracker": "https://github.com/Aselophe/aquarium-light-controller/issues",
   "requirements": [],
-  "version": "1.0.0"
+  "version": "2.0.0"
 }
