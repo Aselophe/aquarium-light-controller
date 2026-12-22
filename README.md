@@ -20,6 +20,29 @@ Il faut Home Assistant **2025.7** ou plus récent.
 
 Pour ajouter d'autres lampes, utilisez **Ajouter une lampe** sur la carte de l'aquarium. Pour ajouter un autre aquarium, utilisez **Ajouter une entrée**.
 
+## Carte graphique
+
+L'intégration fournit une carte de tableau de bord qui affiche les courbes de la journée (0 h → 24 h) et permet de les régler au doigt ou à la souris. Rien à installer en plus : la carte est livrée avec l'intégration. Après une mise à jour, rechargez la page du navigateur.
+
+**Ajouter la carte :** *Modifier le tableau de bord → Ajouter une carte → Aquarium Light*. Avec plusieurs aquariums, choisissez celui à afficher dans l'éditeur de la carte. En YAML :
+
+```yaml
+type: custom:aquarium-light-card
+aquarium: 0123456789abcdef   # facultatif : identifiant de l'entrée, sinon le premier aquarium
+```
+
+**Ce qu'elle montre :** une courbe par couleur, la lune en zone grisée, un trait vertical pour l'heure actuelle, la phase en cours, l'éclairement de la lune, le programme actif (modifiable dans la liste) et un bouton **Maintenance**.
+
+**Régler une courbe :**
+- touchez une couleur sous le graphe pour la sélectionner : ses poignées apparaissent ;
+- **courbe simple** : faites glisser le lever, la fin de montée (heure et maximum), le début de descente, le coucher et, s'il y a une sieste, son début, sa fin et son niveau ;
+- **courbe par points** : faites glisser un point ; touchez une zone vide pour en ajouter un ; appui long ou double-clic sur un point pour le supprimer (le dernier point ne peut pas être supprimé) ;
+- **lune** : faites glisser la poignée pour régler le niveau à la pleine lune ;
+- les heures sont arrondies à 5 minutes, les intensités à 1 %. L'aperçu se met à jour pendant le glissement ;
+- **Enregistrer** sauvegarde le programme actif ; **Annuler** revient à la version enregistrée. Si le réglage est invalide (par exemple une montée plus longue que la journée), la courbe s'affiche en pointillés avec un message, et **Enregistrer** reste grisé.
+
+Modifier les courbes depuis la carte nécessite un compte administrateur.
+
 ## Lampes, canaux et rôles
 
 Un **canal** est une composante d'une entité lumière. Chaque canal suit la courbe d'un **rôle** dans le programme actif : `white`, `blue`, `actinic`, `red`, `green`, `uv`, `moon`, ou un rôle libre de votre choix.
@@ -121,4 +144,5 @@ Pensez à désactiver toute ancienne automatisation qui pilotait la même lampe.
 python3 -m venv .venv
 .venv/bin/pip install -r requirements_test.txt
 .venv/bin/pytest
+node --test tests/js/   # logique de la carte (Node 20 ou plus)
 ```
