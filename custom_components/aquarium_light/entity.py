@@ -5,13 +5,12 @@ from __future__ import annotations
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import CONF_WATER_TYPE, DOMAIN
+from .const import CONF_WATER_TYPE, DOMAIN, VERSION
 from .coordinator import AquariumCoordinator
 from .engine import Channel, ChannelValue, Lamp
 from .labels import label
 
 MANUFACTURER = "Aquarium Light Controller"
-VERSION = "2.0.0"
 
 AQUARIUM_KEYS = ("active_profile", "auto_cycle", "maintenance", "max_intensity", "phase", "maintenance_end")
 LAMP_KEYS = ("lamp_program",)

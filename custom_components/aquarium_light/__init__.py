@@ -12,6 +12,7 @@ from homeassistant.helpers import config_validation as cv, entity_registry as er
 from homeassistant.helpers.storage import Store
 
 from .const import DOMAIN, STORAGE_VERSION, SUBENTRY_LAMP
+from .frontend_setup import async_setup_frontend
 from .services import async_register_services
 from .websocket import async_register_websocket
 
@@ -29,6 +30,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     """Enregistre les services de l'intégration."""
     async_register_services(hass)
     async_register_websocket(hass)
+    await async_setup_frontend(hass)
     return True
 
 

@@ -1,7 +1,13 @@
 {
   "domain": "aquarium_light",
   "name": "Aquarium Light Controller",
-  "codeowners": ["@Aselophe"],
+  "after_dependencies": [
+    "http",
+    "frontend"
+  ],
+  "codeowners": [
+    "@Aselophe"
+  ],
   "config_flow": true,
   "dependencies": [],
   "documentation": "https://github.com/Aselophe/aquarium-light-controller",
@@ -9,5 +15,5 @@
   "iot_class": "calculated",
   "issue_tracker": "https://github.com/Aselophe/aquarium-light-controller/issues",
   "requirements": [],
-  "version": "2.0.0"
+  "version": "2.1.0"
 }
