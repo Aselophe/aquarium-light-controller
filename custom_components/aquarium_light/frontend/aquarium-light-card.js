@@ -1,10 +1,13 @@
 // Carte Lovelace « Aquarium Light » : courbes de la journée et réglage par glissement.
 // Livrée et enregistrée par l'intégration aquarium_light. Aucune dépendance.
 
-import {
+// card-logic.js est chargé avec le même ?v= que la carte : un navigateur ne
+// garde jamais une ancienne logique en cache face à une nouvelle carte.
+export const LOGIC_URL = new URL(`./card-logic.js${new URL(import.meta.url).search}`, import.meta.url).href;
+const {
   DAY, toX, toY, toMinute, toValue, snapMinute, snapValue, formatHM,
   handlesFor, applyDrag, addPoint, removePoint, roleColor, errorText,
-} from "./card-logic.js";
+} = await import(LOGIC_URL);
 
 const HEIGHT = 220;
 const PAD = 16;
@@ -41,6 +44,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const clone = (o) => JSON.parse(JSON.stringify(o));
 
 const STYLE = `
+  :host { display: block; }
   ha-card { padding: 12px 12px 8px; color: var(--primary-text-color); }
   .head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
   .title { font-size: 1.2em; font-weight: 500; flex: 1 1 auto; }
@@ -98,8 +102,17 @@ class AquariumLightCard extends HTMLElement {
 
   setConfig(config) {
     if (!config || typeof config !== "object") throw new Error("Configuration invalide / invalid configuration");
+    const previous = this._config;
     this._config = { ...config };
+    if (previous && (previous.aquarium || null) === (config.aquarium || null)) return;
+    // autre aquarium (éditeur de carte, YAML) : on repart de zéro
     this._entryId = config.aquarium || null;
+    this._state = null;
+    this._draft = null;
+    this._samples = null;
+    this._error = null;
+    this._selectedRole = null;
+    if (previous && this._hass) this._init();
   }
 
   getCardSize() {
@@ -118,15 +131,17 @@ class AquariumLightCard extends HTMLElement {
   }
 
   connectedCallback() {
+    if (!this._built) this._build();
     this._timer = setInterval(() => this._hass && this.refresh(), 60000);
+    // largeur réelle du cadre du graphe : le viewBox suit les pixels à l'écran
     this._ro = new ResizeObserver((entries) => {
-      const width = Math.round(entries[0]?.contentRect?.width || 0) - 24;
+      const width = Math.round(entries[0]?.contentRect?.width || 0);
       if (width > 100 && width !== this._width) {
         this._width = width;
         this._render();
       }
     });
-    this._ro.observe(this);
+    this._ro.observe(this._chart);
   }
 
   disconnectedCallback() {
@@ -245,6 +260,7 @@ class AquariumLightCard extends HTMLElement {
         <div class="bar"></div>
       </ha-card>`;
     const root = this.shadowRoot;
+    this._chart = root.querySelector(".chart");
     this._svg = root.querySelector("svg");
     this._tip = root.querySelector(".tip");
     root.querySelector(".head").addEventListener("change", (e) => {
@@ -348,6 +364,8 @@ class AquariumLightCard extends HTMLElement {
     const svg = this._svg;
     svg.setAttribute("viewBox", `0 0 ${W} ${HEIGHT}`);
     svg.setAttribute("height", HEIGHT);
+    // pas de bandes vides : un pixel à l'écran = une unité du viewBox, le pointage reste exact
+    svg.setAttribute("preserveAspectRatio", "none");
     svg.classList.toggle("editing", !!this._selectedRole);
     const parts = [];
     for (let m = 0; m <= DAY; m += 180) {
@@ -524,11 +542,11 @@ class AquariumLightCardEditor extends HTMLElement {
   }
 }
 
-customElements.define("aquarium-light-card", AquariumLightCard);
-customElements.define("aquarium-light-card-editor", AquariumLightCardEditor);
+if (!customElements.get("aquarium-light-card")) customElements.define("aquarium-light-card", AquariumLightCard);
+if (!customElements.get("aquarium-light-card-editor")) customElements.define("aquarium-light-card-editor", AquariumLightCardEditor);
 
 window.customCards = window.customCards || [];
-window.customCards.push({
+if (!window.customCards.some((c) => c.type === "aquarium-light-card")) window.customCards.push({
   type: "aquarium-light-card",
   name: "Aquarium Light",
   description: "Courbes de l'aquarium sur 24 h, réglables par glissement / 24 h light curves, editable by dragging.",
