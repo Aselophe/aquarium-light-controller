@@ -1,29 +1,35 @@
-"""Coordinator : calcule la luminosité et pilote la lampe toutes les 30 secondes."""
+"""Coordinateur d'un aquarium : calcule les intensités et pilote ses lampes."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Callable
+from datetime import datetime, timedelta
 import logging
 from typing import TYPE_CHECKING, Any
 
-from homeassistant.const import ATTR_ENTITY_ID, STATE_UNAVAILABLE
+from homeassistant.components.light import LightEntityFeature
+from homeassistant.const import ATTR_SUPPORTED_FEATURES, STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.helpers.event import async_track_point_in_utc_time
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
 from .const import (
-    CONF_LIGHT_ENTITY,
-    CONF_PROFILES,
+    CONF_MAINTENANCE_DURATION,
+    CONF_MAINTENANCE_LEVEL,
+    CONF_PROGRAMS,
+    CONF_UPDATE_INTERVAL,
     DEFAULT_AUTO_ENABLED,
-    DEFAULT_PROFILE,
-    DEFAULT_PROFILES,
+    DEFAULT_MAX_INTENSITY,
+    DEFAULT_OPTIONS_BASE,
     DOMAIN,
     STORAGE_VERSION,
-    UPDATE_INTERVAL,
+    SUBENTRY_LAMP,
 )
-from .curve import compute, format_time, profile_points
+from .engine import AquariumState, Engine, EngineResult, Lamp, LightCommand, lamp_from_subentry
+from .moon import illumination, phase_key
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
@@ -31,156 +37,246 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 
-@dataclass(frozen=True, slots=True)
-class AquariumLightData:
-    """État calculé exposé aux entités."""
-
-    brightness: int
-    exact: float
-    profile: str
-    previous_point: str
-    next_point: str
-    auto_enabled: bool
-    last_sent: int | None
-
-
-class AquariumLightCoordinator(DataUpdateCoordinator[AquariumLightData]):
-    """Calcule la courbe du profil actif et commande la lampe cible."""
+class AquariumCoordinator(DataUpdateCoordinator[EngineResult]):
+    """Un coordinateur par aquarium (entrée de configuration)."""
 
     config_entry: ConfigEntry
 
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
+        options = entry.options
+        self.update_seconds: int = int(
+            options.get(CONF_UPDATE_INTERVAL, DEFAULT_OPTIONS_BASE[CONF_UPDATE_INTERVAL])
+        )
         super().__init__(
             hass,
             _LOGGER,
             config_entry=entry,
-            name=DOMAIN,
-            update_interval=UPDATE_INTERVAL,
+            name=f"{DOMAIN} {entry.title}",
+            update_interval=timedelta(seconds=self.update_seconds),
         )
+        self.programs: dict[str, dict[str, dict]] = dict(options[CONF_PROGRAMS])
+        self.engine = Engine(self.programs)
+        self.lamps: list[Lamp] = [
+            lamp_from_subentry(subentry_id, sub.title, sub.data)
+            for subentry_id, sub in entry.subentries.items()
+            if sub.subentry_type == SUBENTRY_LAMP
+        ]
         self._store: Store[dict[str, Any]] = Store(
             hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}"
         )
-        self.active_profile: str = DEFAULT_PROFILE
+
+        self.active_program: str = next(iter(self.programs))
         self.auto_enabled: bool = DEFAULT_AUTO_ENABLED
-        self._last_sent: int | None = None  # dernière luminosité envoyée (0 = éteinte)
-        self._force_send: bool = True  # renvoi forcé (démarrage, profil changé...)
-
-    # --------------------------------------------------------------- config
-    @property
-    def profiles(self) -> dict[str, dict[str, int]]:
-        """Profils définis dans les options."""
-        return self.config_entry.options.get(CONF_PROFILES) or DEFAULT_PROFILES
-
-    @property
-    def light_entity(self) -> str:
-        """Entité lampe pilotée (les options priment sur la config initiale)."""
-        return self.config_entry.options.get(
-            CONF_LIGHT_ENTITY, self.config_entry.data[CONF_LIGHT_ENTITY]
+        self.max_intensity: float = DEFAULT_MAX_INTENSITY
+        self.lamp_programs: dict[str, str | None] = {}
+        self.maintenance_active = False
+        self.maintenance_until: datetime | None = None
+        self.maintenance_level: float = float(
+            options.get(CONF_MAINTENANCE_LEVEL, DEFAULT_OPTIONS_BASE[CONF_MAINTENANCE_LEVEL])
         )
+        self.moon_phase: str = "new_moon"
+        self.moon_illumination: float = 0.0
 
-    def _ensure_valid_profile(self) -> None:
-        if self.active_profile not in self.profiles:
-            fallback = (
-                DEFAULT_PROFILE
-                if DEFAULT_PROFILE in self.profiles
-                else next(iter(self.profiles))
-            )
-            _LOGGER.info(
-                "Profil « %s » introuvable, bascule sur « %s »",
-                self.active_profile,
-                fallback,
-            )
-            self.active_profile = fallback
+        self._last_sent: dict[str, LightCommand] = {}
+        self._force = True
+        self._unsub_maintenance: Callable[[], None] | None = None
 
     # ---------------------------------------------------------- persistance
     async def async_load(self) -> None:
-        """Restaure le profil actif et l'état du cycle automatique."""
+        """Restaure l'état et l'adapte aux programmes et lampes actuels."""
         stored = await self._store.async_load() or {}
-        self.active_profile = stored.get("active_profile", DEFAULT_PROFILE)
-        self.auto_enabled = stored.get("auto_enabled", DEFAULT_AUTO_ENABLED)
-        self._ensure_valid_profile()
+        active = stored.get("active_program", stored.get("active_profile"))
+        self.active_program = active if active in self.programs else next(iter(self.programs))
+        self.auto_enabled = bool(stored.get("auto_enabled", DEFAULT_AUTO_ENABLED))
+        self.max_intensity = float(stored.get("max_intensity", DEFAULT_MAX_INTENSITY))
+        lamp_ids = {lamp.lamp_id for lamp in self.lamps}
+        self.lamp_programs = {
+            lamp_id: program
+            for lamp_id, program in (stored.get("lamp_programs") or {}).items()
+            if lamp_id in lamp_ids and program in self.programs
+        }
+        self.maintenance_active = bool(stored.get("maintenance_active", False))
+        until = stored.get("maintenance_until")
+        self.maintenance_until = dt_util.parse_datetime(until) if until else None
+        if "maintenance_level" in stored:
+            self.maintenance_level = float(stored["maintenance_level"])
+        if self.maintenance_active and self.maintenance_until is not None:
+            if self.maintenance_until <= dt_util.utcnow():
+                self._clear_maintenance()
+            else:
+                self._schedule_maintenance_end()
+        await self._async_save()
 
     async def _async_save(self) -> None:
         await self._store.async_save(
-            {"active_profile": self.active_profile, "auto_enabled": self.auto_enabled}
+            {
+                "active_program": self.active_program,
+                "auto_enabled": self.auto_enabled,
+                "max_intensity": self.max_intensity,
+                "lamp_programs": self.lamp_programs,
+                "maintenance_active": self.maintenance_active,
+                "maintenance_until": self.maintenance_until.isoformat()
+                if self.maintenance_until
+                else None,
+                "maintenance_level": self.maintenance_level,
+            }
         )
+
+    async def _async_changed(self) -> None:
+        self._force = True
+        await self._async_save()
+        await self.async_refresh()
 
     # -------------------------------------------------------------- actions
-    async def async_set_profile(self, profile: str) -> None:
-        """Change le profil actif et applique immédiatement la nouvelle courbe."""
-        if profile not in self.profiles:
-            raise ServiceValidationError(f"Profil inconnu : {profile}")
-        if profile != self.active_profile:
-            self.active_profile = profile
-            self._force_send = True
-            await self._async_save()
-        await self.async_refresh()
+    async def async_set_program(self, name: str) -> None:
+        """Change le programme actif de l'aquarium."""
+        if name not in self.programs:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="unknown_program",
+                translation_placeholders={"program": name},
+            )
+        self.active_program = name
+        await self._async_changed()
+
+    async def async_set_lamp_program(self, lamp_id: str, name: str | None) -> None:
+        """Programme propre à une lampe, ou None pour suivre l'aquarium."""
+        if name is not None and name not in self.programs:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="unknown_program",
+                translation_placeholders={"program": name},
+            )
+        if name is None:
+            self.lamp_programs.pop(lamp_id, None)
+        else:
+            self.lamp_programs[lamp_id] = name
+        await self._async_changed()
 
     async def async_set_auto(self, enabled: bool) -> None:
-        """Active / désactive le cycle automatique."""
+        """Active ou désactive le cycle automatique."""
         self.auto_enabled = enabled
-        if enabled:
-            self._force_send = True
-        await self._async_save()
-        await self.async_refresh()
+        await self._async_changed()
 
-    async def async_options_updated(self) -> None:
-        """Appelé quand les options (profils / lampe) ont été modifiées."""
-        self._ensure_valid_profile()
-        self._last_sent = None
-        self._force_send = True
+    async def async_set_max_intensity(self, value: float) -> None:
+        """Coefficient global de l'aquarium, de 0 à 100 %."""
+        self.max_intensity = max(0.0, min(100.0, float(value)))
+        await self._async_changed()
+
+    async def async_rename_program(self, old: str, new: str) -> None:
+        """Reporte un renommage de programme sur l'état stocké (avant rechargement)."""
+        if self.active_program == old:
+            self.active_program = new
+        self.lamp_programs = {
+            lamp_id: (new if program == old else program)
+            for lamp_id, program in self.lamp_programs.items()
+        }
         await self._async_save()
-        await self.async_refresh()
+
+    # ---------------------------------------------------------- maintenance
+    async def async_start_maintenance(
+        self, duration_min: int | None = None, level: float | None = None
+    ) -> None:
+        """Lumière fixe pour l'entretien, avec retour automatique après `duration_min`."""
+        options = self.config_entry.options
+        if duration_min is None:
+            duration_min = int(
+                options.get(CONF_MAINTENANCE_DURATION, DEFAULT_OPTIONS_BASE[CONF_MAINTENANCE_DURATION])
+            )
+        if level is None:
+            level = float(
+                options.get(CONF_MAINTENANCE_LEVEL, DEFAULT_OPTIONS_BASE[CONF_MAINTENANCE_LEVEL])
+            )
+        self._cancel_maintenance_timer()
+        self.maintenance_active = True
+        self.maintenance_level = max(0.0, min(100.0, float(level)))
+        self.maintenance_until = (
+            dt_util.utcnow() + timedelta(minutes=duration_min) if duration_min > 0 else None
+        )
+        if self.maintenance_until is not None:
+            self._schedule_maintenance_end()
+        await self._async_changed()
+
+    async def async_stop_maintenance(self) -> None:
+        """Fin de la maintenance : retour à la courbe si le cycle est actif."""
+        self._clear_maintenance()
+        await self._async_changed()
+
+    def _clear_maintenance(self) -> None:
+        self._cancel_maintenance_timer()
+        self.maintenance_active = False
+        self.maintenance_until = None
+
+    def _schedule_maintenance_end(self) -> None:
+        self._cancel_maintenance_timer()
+        self._unsub_maintenance = async_track_point_in_utc_time(
+            self.hass, self._async_maintenance_timeout, self.maintenance_until
+        )
+
+    async def _async_maintenance_timeout(self, _now: datetime) -> None:
+        self._unsub_maintenance = None
+        await self.async_stop_maintenance()
+
+    def _cancel_maintenance_timer(self) -> None:
+        if self._unsub_maintenance is not None:
+            self._unsub_maintenance()
+            self._unsub_maintenance = None
+
+    async def async_shutdown(self) -> None:
+        """Annule le minuteur de maintenance."""
+        self._cancel_maintenance_timer()
+        await super().async_shutdown()
 
     # --------------------------------------------------------------- calcul
-    async def _async_update_data(self) -> AquariumLightData:
-        now = dt_util.now()
-        seconds = (
-            now.hour * 3600 + now.minute * 60 + now.second + now.microsecond / 1_000_000
+    async def _async_update_data(self) -> EngineResult:
+        utc_now = dt_util.utcnow()
+        if (
+            self.maintenance_active
+            and self.maintenance_until is not None
+            and self.maintenance_until <= utc_now
+        ):
+            self._clear_maintenance()
+            self._force = True
+            await self._async_save()
+
+        now = dt_util.as_local(utc_now)
+        seconds = now.hour * 3600 + now.minute * 60 + now.second + now.microsecond / 1_000_000
+        self.moon_illumination = illumination(utc_now)
+        self.moon_phase = phase_key(utc_now)
+        state = AquariumState(
+            active_program=self.active_program,
+            lamp_programs=self.lamp_programs,
+            max_intensity=self.max_intensity,
+            maintenance_level=self.maintenance_level if self.maintenance_active else None,
+            illumination=self.moon_illumination,
         )
-        result = compute(profile_points(self.profiles[self.active_profile]), seconds)
+        result = self.engine.compute(self.lamps, state, seconds, self.auto_enabled)
+        if self.auto_enabled or self.maintenance_active:
+            await self._async_send(result)
+        return result
 
-        if self.auto_enabled:
-            await self._async_apply(result.brightness)
-
-        return AquariumLightData(
-            brightness=result.brightness,
-            exact=round(result.exact, 3),
-            profile=self.active_profile,
-            previous_point=f"{format_time(result.previous[0])} → {result.previous[1]}",
-            next_point=f"{format_time(result.next[0])} → {result.next[1]}",
-            auto_enabled=self.auto_enabled,
-            last_sent=self._last_sent,
-        )
-
-    async def _async_apply(self, brightness: int) -> None:
-        """Envoie la commande à la lampe, sans la spammer."""
-        light = self.light_entity
-        state = self.hass.states.get(light)
-        if state is None or state.state == STATE_UNAVAILABLE:
-            _LOGGER.debug("Lampe %s indisponible, commande reportée", light)
-            return
-
-        force = self._force_send or self._last_sent is None
-        if brightness > 0:
-            # n'envoie que si la valeur a bougé d'au moins 1 point (ou renvoi forcé)
-            if not force and abs(brightness - self._last_sent) < 1:
-                return
-            service = "turn_on"
-            data: dict[str, Any] = {ATTR_ENTITY_ID: light, "brightness": brightness}
-        else:
-            if not force and self._last_sent == 0:
-                return
-            service = "turn_off"
-            data = {ATTR_ENTITY_ID: light}
-
-        try:
-            await self.hass.services.async_call("light", service, data, blocking=True)
-        except HomeAssistantError as err:
-            # _last_sent inchangé : nouvelle tentative au prochain cycle
-            _LOGGER.warning("Échec de light.%s sur %s : %s", service, light, err)
-            return
-
-        _LOGGER.debug("light.%s envoyé à %s (luminosité %s)", service, light, brightness)
-        self._last_sent = brightness
-        self._force_send = False
+    async def _async_send(self, result: EngineResult) -> None:
+        """Envoie les commandes qui ont changé, sans spammer les lampes."""
+        force = self._force
+        for entity_id, command in result.commands.items():
+            state = self.hass.states.get(entity_id)
+            if state is None or state.state == STATE_UNAVAILABLE:
+                self._last_sent.pop(entity_id, None)
+                continue
+            if not force and self._last_sent.get(entity_id) == command:
+                continue
+            data = dict(command.data)
+            features = state.attributes.get(ATTR_SUPPORTED_FEATURES, 0) or 0
+            if (
+                command.service == "turn_on"
+                and not self.maintenance_active
+                and features & LightEntityFeature.TRANSITION
+            ):
+                data["transition"] = self.update_seconds
+            try:
+                await self.hass.services.async_call("light", command.service, data, blocking=True)
+            except HomeAssistantError as err:
+                _LOGGER.warning("Échec de light.%s sur %s : %s", command.service, entity_id, err)
+                continue
+            self._last_sent[entity_id] = command
+        self._force = False
