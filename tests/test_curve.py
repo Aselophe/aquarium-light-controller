@@ -83,3 +83,34 @@ def test_validate_simple_rejects(curve, code):
     with pytest.raises(ProfileError) as err:
         validate_curve(curve, "t")
     assert err.value.code == code
+
+
+# ------------------------------------------------------------ to_points
+import pytest as _pytest
+
+from custom_components.aquarium_light.curve import to_points
+
+
+@_pytest.mark.parametrize(
+    "raw",
+    [
+        {"mode": "simple", "sunrise": "10:00", "sunset": "20:00", "ramp_min": 60, "peak": 80},
+        {"mode": "simple", "sunrise": "20:00", "sunset": "02:00", "ramp_min": 45, "peak": 55.5},
+        {"mode": "simple", "sunrise": "11:00", "sunset": "17:00", "ramp_min": 60, "peak": 60,
+         "siesta": {"start": "13:00", "end": "15:00", "level": 20}},
+    ],
+)
+def test_to_points_is_exact(raw):
+    simple = validate_curve(raw, "t")
+    points = to_points(simple)
+    assert points["mode"] == "points" and points["interpolation"] == "smooth"
+    assert validate_curve(points, "t") == points
+    a, b = compile_curve(simple), compile_curve(points)
+    for minute in range(0, 1440):
+        assert evaluate(a, minute * 60).value == _pytest.approx(evaluate(b, minute * 60).value, abs=1e-9)
+
+
+def test_to_points_keeps_points_and_night():
+    pts = validate_curve({"mode": "points", "points": {"15:00": 1, "22:00": 0}}, "t")
+    night = validate_curve({"mode": "night", "level": 5}, "t")
+    assert to_points(pts) == pts and to_points(night) == night

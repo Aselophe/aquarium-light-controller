@@ -242,6 +242,22 @@ def compile_curve(curve: dict) -> CompiledCurve:
     )
 
 
+def to_points(curve: dict) -> dict:
+    """Courbe validée -> même courbe en « moments de la journée » (mode points).
+
+    Une courbe `simple` devient ses points à transition douce : la lumière est
+    identique à chaque instant. Les courbes `points` et `night` sont rendues telles quelles.
+    """
+    if curve["mode"] != "simple":
+        return curve
+    compiled = compile_curve(curve)
+    return {
+        "mode": "points",
+        "points": {format_time(seconds): round(value, 1) for seconds, value in compiled.points},
+        "interpolation": "smooth",
+    }
+
+
 def compile_night(curve: dict, window: tuple[int, int] | None) -> CompiledCurve:
     """Compile une courbe `night` : enveloppe 0-100 sur la fenêtre de nuit."""
     if window is None:
