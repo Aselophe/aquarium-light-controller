@@ -13,6 +13,7 @@ from .curve import (
     ProfileError,
     compile_curve,
     compile_night,
+    evaluate,
     night_window,
     validate_curve,
 )
@@ -135,3 +136,31 @@ def default_programs(water_type: str) -> dict[str, dict[str, dict]]:
     if water_type not in _PRESETS:
         raise ValueError(f"type d'eau inconnu : {water_type}")
     return deepcopy(_PRESETS[water_type])
+
+
+# ------------------------------------------------------------ échantillons
+def sample_program(
+    program: dict[str, dict], illumination: float, step_min: int = 5
+) -> dict[str, list[list[float]]]:
+    """Courbes d'un programme validé, échantillonnées de 0 à 1440 min (pour la carte).
+
+    Pour une courbe de nuit, la valeur est l'intensité réellement visée :
+    enveloppe × niveau, modulé par la phase de la lune si `follow_phase`.
+    """
+    compiled = compile_program(program)
+    samples: dict[str, list[list[float]]] = {}
+    for role, curve in compiled.items():
+        raw = program[role]
+        factor = 1.0
+        if raw["mode"] == "night":
+            base = (
+                raw["min_level"] + (raw["level"] - raw["min_level"]) * illumination
+                if raw.get("follow_phase", True)
+                else raw["level"]
+            )
+            factor = base / 100
+        samples[role] = [
+            [minute, round(evaluate(curve, minute * 60).value * factor, 1) + 0.0]
+            for minute in range(0, 1441, step_min)
+        ]
+    return samples
