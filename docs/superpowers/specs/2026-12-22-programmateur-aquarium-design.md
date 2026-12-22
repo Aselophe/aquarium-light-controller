@@ -1,6 +1,6 @@
 # Programmateur d'éclairage d'aquarium : conception
 
-Date : 2026-12-22. Statut : à valider.
+Date : 2026-12-22. Statut : validé par le propriétaire le 2026-12-22.
 
 ## 1. Intention
 
@@ -13,14 +13,14 @@ Le niveau visé est celui des applications de lampes haut de gamme. L'applicatio
 - Plusieurs aquariums, chacun avec une ou plusieurs lampes.
 - Chaque lampe suit le programme de son aquarium, ou a son propre réglage.
 - Lampes à plusieurs canaux : l'utilisateur choisit et règle chaque canal (blanc, bleu, actinique, rouge, vert, UV, lune…).
-- Lumière de nuit (clair de lune), qui peut être un canal d'une lampe ou une lampe dédiée.
+- Lumière de nuit (clair de lune), qui peut être un canal d'une lampe ou une lampe dédiée. **Son intensité suit la phase réelle de la lune** (demande du propriétaire, dès l'étape 1).
 - Deux façons de créer une courbe :
   - **simple** : heure de lever, heure de coucher, durée des transitions, intensité max, sieste en option ;
   - **avancée** : points saisis à la main.
 - Transitions qui imitent le soleil : forme en S, pas une ligne droite.
 - Bouton **maintenance** : lumière fixe pour l'entretien, avec retour automatique au programme.
 - Choix **eau douce / eau de mer**, qui fournit des programmes de départ adaptés.
-- Dans une étape ultérieure : acclimatation, phases réelles de la lune, nuages, synchronisation sur le vrai soleil, puis une carte graphique pour dessiner les courbes.
+- Dans une étape ultérieure : acclimatation, nuages, synchronisation sur le vrai soleil, puis une carte graphique pour dessiner les courbes.
 
 ## 3. Non-objectifs
 
@@ -54,8 +54,8 @@ Le niveau visé est celui des applications de lampes haut de gamme. L'applicatio
 
 ## 7. Découpage
 
-1. **Socle** : aquariums, lampes, canaux, courbes simple et avancée, lumière de nuit fixe, maintenance, préréglages eau douce / eau de mer, migration de l'installation existante.
-2. **Effets** : acclimatation, clair de lune suivant la phase de la lune, nuages, lever et coucher calés sur le vrai soleil.
+1. **Socle** : aquariums, lampes, canaux, courbes simple et avancée, lumière de nuit suivant la phase de la lune, maintenance, préréglages eau douce / eau de mer, migration de l'installation existante.
+2. **Effets** : acclimatation, nuages, option heures de lever/coucher réelles de la lune, lever et coucher calés sur le vrai soleil.
 3. **Carte graphique** Lovelace pour visualiser et éditer les courbes.
 
 Chaque étape est livrée testée et utilisable. Ce document détaille l'étape 1. Pour les étapes 2 et 3, il fixe ce que l'étape 1 doit prévoir afin de ne pas avoir à tout refaire.
@@ -94,7 +94,7 @@ Toutes les intensités sont en **pourcentage de 0 à 100, avec une décimale**. 
   - Même logique que l'actuel `compute` : interpolation entre le point précédent et le suivant, et la valeur du dernier point maintenue la nuit.
   - `smooth` applique la même forme en S entre chaque paire de points.
 
-- **Nuit** (pour le rôle `moon`) : `{mode: night, level: %, ramp_min: int}`. Allumé au niveau `level` entre le coucher et le lever de la courbe principale du même programme (`white`, ou à défaut le premier rôle), avec des transitions de `ramp_min`. Le canal suit donc automatiquement quand on change les horaires du jour. *(Choix du développeur.)*
+- **Nuit** (pour le rôle `moon`) : `{mode: night, level: %, min_level: %, follow_phase: bool, ramp_min: int}`. Allumé entre le coucher et le lever de la courbe principale du même programme (`white`, ou à défaut le premier rôle), avec des transitions de `ramp_min`. Le canal suit donc automatiquement quand on change les horaires du jour. *(Choix du développeur.)*
 
 En interne, une courbe simple se **convertit en liste de points + forme**. Un seul moteur d'interpolation sert donc pour les deux modes, et la carte de l'étape 3 pourra afficher n'importe quelle courbe.
 
@@ -119,8 +119,9 @@ En interne, une courbe simple se **convertit en liste de points + forme**. Un se
 Ce n'est pas un objet à part : c'est **un canal de rôle `moon`**.
 
 - Il peut être une composante (le bleu d'une lampe RGB), une entité séparée, ou une lampe dédiée.
-- Les programmes de départ incluent une courbe `moon` : faible niveau fixe entre le coucher et le lever, par exemple 3 %.
-- À l'étape 2, le niveau sera multiplié par la phase réelle de la lune.
+- Les programmes de départ incluent une courbe `moon` en mode nuit, entre le coucher et le lever.
+- **Phase de la lune** (`follow_phase: true`, par défaut) : l'intensité vaut `min_level + (level − min_level) × éclairement`, où l'éclairement (0 à 1) est la fraction éclairée du disque lunaire à l'instant présent : `(1 − cos(2π·âge/29,530589)) / 2`, avec l'âge en jours depuis une nouvelle lune de référence (2000-01-06 18:14 UTC). Calcul en Python pur dans le module de courbes, précision d'environ une demi-journée, suffisante ici. Pleine lune → `level` (3 % par défaut), nouvelle lune → `min_level` (0 % par défaut, nuit noire comme en nature). Avec `follow_phase: false`, niveau fixe `level`.
+- Le `sensor` de chaque canal `moon` expose en attributs la phase (nom : nouvelle lune, premier croissant…) et l'éclairement en %.
 
 **Conflit possible** : sur une lampe RGB, le canal `moon` peut être la même composante que `blue`. Règle : quand deux rôles visent la même cible, on prend le **maximum**.
 
@@ -215,10 +216,10 @@ Un test reproduit l'installation actuelle du propriétaire et vérifie qu'après
 ## 15. Prévu pour l'étape 2 (dès maintenant dans le modèle)
 
 - **Acclimatation**, par aquarium : `{start_date, days, start_level: %}`. Coefficient qui monte linéairement de `start_level` à 100 % sur `days` jours. Il s'applique comme `max_intensity`.
-- **Lune** : coefficient de phase de 0 à 1, calculé localement, appliqué aux canaux `moon`. Option : niveau fixe ou suivant la lune.
+- **Lune, option** : allumer le canal `moon` seulement quand la lune est réellement levée (heures de lever/coucher de la lune pour la position de la maison, via `astral`), en plus de la phase déjà gérée à l'étape 1.
 - **Nuages** : en journée, baisses aléatoires de `blue` et `white` (profondeur, fréquence, durée). Elles sont reproductibles pour une même graine, pour pouvoir les tester.
 - **Vrai soleil** : en mode simple, `sunrise` et `sunset` peuvent valoir `sun` ± un décalage, calculés pour la position de la maison dans Home Assistant.
-- Le calcul de l'intensité d'un canal est donc organisé comme **une chaîne de coefficients** : courbe → nuages → acclimatation/lune → scale → max. Chaque effet de l'étape 2 s'y ajoute sans toucher au reste.
+- Le calcul de l'intensité d'un canal est donc organisé comme **une chaîne de coefficients** : courbe (dont phase de la lune) → nuages → acclimatation → scale → max. Chaque effet de l'étape 2 s'y ajoute sans toucher au reste.
 
 ## 16. Prévu pour l'étape 3 (carte graphique)
 
