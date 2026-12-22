@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from types import MappingProxyType
-from typing import TYPE_CHECKING
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Any
 
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.const import Platform
@@ -11,7 +12,13 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv, entity_registry as er
 from homeassistant.helpers.storage import Store
 
-from .const import DOMAIN, STORAGE_VERSION, SUBENTRY_LAMP
+from .const import (
+    CONF_MAINTENANCE_DURATION,
+    CONF_MAINTENANCE_LEVEL,
+    DOMAIN,
+    STORAGE_VERSION,
+    SUBENTRY_LAMP,
+)
 from .frontend_setup import async_setup_frontend
 from .services import async_register_services
 from .websocket import async_register_websocket
@@ -63,8 +70,30 @@ def _async_remove_stale_entities(hass: HomeAssistant, entry: AquariumConfigEntry
             registry.async_remove(reg_entry.entity_id)
 
 
+_NO_RELOAD_OPTIONS = (CONF_MAINTENANCE_LEVEL, CONF_MAINTENANCE_DURATION)
+
+
+def _without(options: Mapping[str, Any], keys: tuple[str, ...]) -> dict[str, Any]:
+    return {key: value for key, value in options.items() if key not in keys}
+
+
 async def _async_update_listener(hass: HomeAssistant, entry: AquariumConfigEntry) -> None:
-    """Options ou lampes modifiées : rechargement de l'aquarium."""
+    """Options ou lampes modifiées : rechargement de l'aquarium.
+
+    Le niveau et la durée du nettoyage sont lus au moment de l'allumer : les
+    changer seuls ne recharge pas l'aquarium (pas de coupure pendant un enregistrement).
+    """
+    from .coordinator import subentry_snapshot
+
+    coordinator = getattr(entry, "runtime_data", None)
+    if coordinator is not None:
+        before = coordinator.loaded_options
+        if _without(before, _NO_RELOAD_OPTIONS) == _without(entry.options, _NO_RELOAD_OPTIONS) and (
+            coordinator.loaded_subentries == subentry_snapshot(entry)
+            and coordinator.loaded_title == entry.title
+        ):
+            coordinator.loaded_options = dict(entry.options)
+            return
     hass.config_entries.async_schedule_reload(entry.entry_id)
 
 

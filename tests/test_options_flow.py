@@ -171,3 +171,16 @@ async def test_edit_json(hass, freezer):
     await hass.async_block_till_done()
     assert list(entry.options["programs"]) == ["A"] and _select_state(hass, entry).state == "A"
     assert on[-1].data["brightness"] == 128
+
+
+async def test_points_step_starts_from_the_current_curve(hass, freezer):
+    entry, on, _ = await setup_aquarium(hass, freezer)
+    r = await _menu(hass, entry, "edit_curve")
+    r = await _conf(hass, r, {"program": "Normal", "role": "white", "mode": "points"})
+    schema = r["data_schema"].schema
+    suggested = {str(k): k.description.get("suggested_value") for k in schema if k.description}
+    assert json.loads(suggested["points_json"]) == {"10:00": 0.0, "11:00": 80.0, "19:00": 80.0, "20:00": 0.0}
+    assert suggested["interpolation"] == "smooth"
+    r = await _conf(hass, r, {"points_json": suggested["points_json"], "interpolation": "smooth"})
+    assert r["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.options["programs"]["Normal"]["white"]["wrap"] == "cyclic"

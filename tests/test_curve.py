@@ -98,6 +98,10 @@ from custom_components.aquarium_light.curve import to_points
         {"mode": "simple", "sunrise": "20:00", "sunset": "02:00", "ramp_min": 45, "peak": 55.5},
         {"mode": "simple", "sunrise": "11:00", "sunset": "17:00", "ramp_min": 60, "peak": 60,
          "siesta": {"start": "13:00", "end": "15:00", "level": 20}},
+        {"mode": "simple", "sunrise": "23:30", "sunset": "10:00", "ramp_min": 60, "peak": 80},
+        {"mode": "simple", "sunrise": "14:00", "sunset": "00:30", "ramp_min": 60, "peak": 80},
+        {"mode": "simple", "sunrise": "09:00", "sunset": "19:00", "ramp_min": 61, "peak": 70,
+         "siesta": {"start": "12:00", "end": "14:30", "level": 10}},
     ],
 )
 def test_to_points_is_exact(raw):
@@ -114,3 +118,13 @@ def test_to_points_keeps_points_and_night():
     pts = validate_curve({"mode": "points", "points": {"15:00": 1, "22:00": 0}}, "t")
     night = validate_curve({"mode": "night", "level": 5}, "t")
     assert to_points(pts) == pts and to_points(night) == night
+
+
+def test_points_cyclic_wrap_is_validated_and_compiled():
+    c = validate_curve({"mode": "points", "points": {"01:00": 80, "23:00": 0}, "wrap": "cyclic"}, "t")
+    assert c["wrap"] == "cyclic"
+    assert evaluate(compile_curve(c), 0).value == pytest.approx(40)
+    hold = validate_curve({"mode": "points", "points": {"01:00": 80, "23:00": 0}}, "t")
+    assert "wrap" not in hold and evaluate(compile_curve(hold), 0).value == 0
+    with pytest.raises(ProfileError):
+        validate_curve({"mode": "points", "points": {"01:00": 80}, "wrap": "loop"}, "t")

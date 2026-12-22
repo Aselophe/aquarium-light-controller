@@ -161,11 +161,18 @@ def _validate_points(curve: dict, where: str) -> dict:
     interpolation = curve.get("interpolation", "linear")
     if interpolation not in ("linear", "smooth"):
         raise ProfileError("invalid_mode", where)
-    return {
+    wrap = curve.get("wrap", "hold")
+    if wrap not in ("hold", "cyclic"):
+        raise ProfileError("invalid_mode", where)
+    normalized = {
         "mode": "points",
         "points": {format_time(s): parsed[s] for s in sorted(parsed)},
         "interpolation": interpolation,
     }
+    if wrap == "cyclic":
+        # entre le dernier moment et le premier, la lumière passe aussi minuit en douceur
+        normalized["wrap"] = "cyclic"
+    return normalized
 
 
 def _validate_night(curve: dict, where: str) -> dict:
@@ -215,7 +222,7 @@ def compile_curve(curve: dict) -> CompiledCurve:
         return CompiledCurve(
             points=tuple(sorted((parse_time(t), float(v)) for t, v in curve["points"].items())),
             shape=curve.get("interpolation", "linear"),
-            wrap="hold",
+            wrap=curve.get("wrap", "hold"),
         )
     if mode != "simple":
         raise ProfileError("invalid_mode", mode)
@@ -232,7 +239,7 @@ def compile_curve(curve: dict) -> CompiledCurve:
         start = (parse_time(siesta["start"]) - sunrise) % SECONDS_PER_DAY
         end = (parse_time(siesta["end"]) - sunrise) % SECONDS_PER_DAY
         level = float(siesta["level"])
-        half = ramp // 2
+        half = curve["ramp_min"] // 2 * 60  # minute entière : les moments restent en HH:MM
         timeline.update({start: peak, start + half: level, end - half: level, end: peak})
     timeline.update({day - ramp: peak, day: 0.0})
     return CompiledCurve(
@@ -245,8 +252,8 @@ def compile_curve(curve: dict) -> CompiledCurve:
 def to_points(curve: dict) -> dict:
     """Courbe validée -> même courbe en « moments de la journée » (mode points).
 
-    Une courbe `simple` devient ses points à transition douce : la lumière est
-    identique à chaque instant. Les courbes `points` et `night` sont rendues telles quelles.
+    Une courbe `simple` devient ses points à transition douce, reliés aussi
+    par-dessus minuit (`wrap: cyclic`) : la lumière est identique à chaque instant. Les courbes `points` et `night` sont rendues telles quelles.
     """
     if curve["mode"] != "simple":
         return curve
@@ -255,6 +262,7 @@ def to_points(curve: dict) -> dict:
         "mode": "points",
         "points": {format_time(seconds): round(value, 1) for seconds, value in compiled.points},
         "interpolation": "smooth",
+        "wrap": "cyclic",
     }
 
 

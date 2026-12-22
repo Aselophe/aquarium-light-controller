@@ -210,3 +210,16 @@ async def test_writes_need_admin(hass, freezer, hass_ws_client, hass_read_only_u
         r = await _ask(ws, {**payload, "entry_id": entry.entry_id})
         assert r["error"]["code"] == "unauthorized", payload
     assert list(entry.options["programs"]) == ["Normal", "Anti-algues"]
+
+
+async def test_maintenance_settings_do_not_reload(hass, freezer, ws_client):
+    entry, on, _ = await setup_aquarium(hass, freezer)
+    coordinator = entry.runtime_data
+    ws = await ws_client()
+    r = await _ask(ws, {"type": "aquarium_light/settings", "entry_id": entry.entry_id, "maintenance_level": 40, "maintenance_duration": 5})
+    assert r["success"]
+    await hass.async_block_till_done()
+    assert entry.runtime_data is coordinator
+    assert entry.options["maintenance_level"] == 40.0
+    await coordinator.async_start_maintenance()
+    assert coordinator.maintenance_level == 40.0

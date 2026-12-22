@@ -40,6 +40,14 @@ _LOGGER = logging.getLogger(__name__)
 SEND_TIMEOUT = 10  # secondes par commande envoyée à une lampe
 
 
+def subentry_snapshot(entry: ConfigEntry) -> dict[str, tuple[str, str, dict]]:
+    """Lampes d'une entrée (type, titre, données) pour détecter un changement."""
+    return {
+        subentry_id: (sub.subentry_type, sub.title, dict(sub.data))
+        for subentry_id, sub in entry.subentries.items()
+    }
+
+
 class AquariumCoordinator(DataUpdateCoordinator[EngineResult]):
     """Un coordinateur par aquarium (entrée de configuration)."""
 
@@ -58,6 +66,10 @@ class AquariumCoordinator(DataUpdateCoordinator[EngineResult]):
             update_interval=timedelta(seconds=self.update_seconds),
         )
         self.programs: dict[str, dict[str, dict]] = dict(options[CONF_PROGRAMS])
+        # ce qui a servi au chargement : l'écouteur de mises à jour décide s'il faut recharger
+        self.loaded_options: dict[str, Any] = dict(options)
+        self.loaded_subentries = subentry_snapshot(entry)
+        self.loaded_title: str = entry.title
         self.engine = Engine(self.programs)
         self.lamps: list[Lamp] = [
             lamp_from_subentry(subentry_id, sub.title, sub.data)

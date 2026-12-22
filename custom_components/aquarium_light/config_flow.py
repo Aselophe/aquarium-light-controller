@@ -41,7 +41,7 @@ from .const import (
     SUBENTRY_LAMP,
     WATER_TYPES,
 )
-from .curve import ProfileError, validate_curve
+from .curve import ProfileError, to_points, validate_curve
 from .lamp_flow import NONE_ROLE, ROLE_SELECTOR, LampFlowMixin
 from .program import default_programs, validate_programs
 
@@ -272,6 +272,8 @@ class AquariumOptionsFlow(OptionsFlow):
 
     def _current(self, mode: str, default: dict) -> dict:
         curve = self._programs.get(self._program, {}).get(self._role)
+        if curve and mode == "points" and curve.get("mode") == "simple":
+            return to_points(curve)  # même lumière, en moments de la journée
         return curve if curve and curve.get("mode") == mode else default
 
     def _save_curve(self, curve: dict) -> tuple[ConfigFlowResult | None, dict[str, str]]:
@@ -341,8 +343,9 @@ class AquariumOptionsFlow(OptionsFlow):
             except ValueError:
                 errors["base"] = "invalid_json"
             else:
+                wrap = self._current("points", {}).get("wrap", "hold")
                 result, errors = self._save_curve(
-                    {"mode": "points", "points": points, "interpolation": user_input.get("interpolation", "linear")}
+                    {"mode": "points", "points": points, "interpolation": user_input.get("interpolation", "linear"), "wrap": wrap}
                 )
                 if result:
                     return result
