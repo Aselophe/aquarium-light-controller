@@ -132,6 +132,8 @@ async def test_migration_v1(hass, freezer, hass_storage):
         "data": {"active_profile": "Anti-algues", "auto_enabled": True}}
     reg = er.async_get(hass)
     reg.async_get_or_create("sensor", DOMAIN, f"{entry.entry_id}_calculated_brightness", config_entry=entry)
+    old_select = reg.async_get_or_create("select", DOMAIN, f"{entry.entry_id}_active_profile", config_entry=entry,
+                                         suggested_object_id="aquarium_profil").entity_id
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     assert entry.version == 2 and entry.unique_id is None and entry.data == {}
@@ -140,5 +142,7 @@ async def test_migration_v1(hass, freezer, hass_storage):
     assert list(entry.options["programs"]) == ["Normal", "Anti-algues"]
     assert entry.runtime_data.active_program == "Anti-algues"
     assert reg.async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_calculated_brightness") is None
+    assert reg.async_get_entity_id("select", DOMAIN, f"{entry.entry_id}_active_profile") == old_select
+    assert hass.states.get(old_select).state == "Anti-algues"
     # 16:00 avec Anti-algues : 1/255 → 0,4 % au point de départ
     assert on[-1].data == {"entity_id": "light.a", "brightness": 1}

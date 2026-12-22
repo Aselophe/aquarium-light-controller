@@ -74,27 +74,60 @@
   "entity": {
     "select": {
       "active_profile": {
-        "name": "Profil de courbe"
+        "name": "Program"
+      },
+      "lamp_program": {
+        "name": "Lamp program",
+        "state": {
+          "follow": "Follow aquarium"
+        }
       }
     },
     "switch": {
       "auto_cycle": {
-        "name": "Cycle automatique"
+        "name": "Automatic cycle"
+      },
+      "maintenance": {
+        "name": "Maintenance",
+        "state_attributes": {
+          "fin": {
+            "name": "End"
+          }
+        }
+      }
+    },
+    "number": {
+      "max_intensity": {
+        "name": "Max intensity"
       }
     },
     "sensor": {
-      "calculated_brightness": {
-        "name": "Luminosité calculée",
-        "state_attributes": {
-          "profil_actif": { "name": "Profil actif" },
-          "valeur_exacte": { "name": "Valeur exacte" },
-          "point_precedent": { "name": "Point précédent" },
-          "point_suivant": { "name": "Point suivant" },
-          "cycle_automatique": { "name": "Cycle automatique" },
-          "derniere_valeur_envoyee": { "name": "Dernière valeur envoyée" },
-          "lampe": { "name": "Lampe" }
+      "phase": {
+        "name": "Phase",
+        "state": {
+          "night": "Night",
+          "sunrise": "Sunrise",
+          "day": "Day",
+          "siesta": "Siesta",
+          "sunset": "Sunset",
+          "maintenance": "Maintenance",
+          "off": "Cycle stopped"
         }
+      },
+      "maintenance_end": {
+        "name": "Maintenance end"
+      },
+      "channel_intensity": {
+        "name": "Intensity {role}"
       }
+    }
+  },
+  "exceptions": {
+    "unknown_program": {
+      "message": "Unknown program: {program}"
+    },
+    "aquarium_not_loaded": {
+      "message": "Aquarium not found or not loaded: {aquarium}"
     }
   }
 }
