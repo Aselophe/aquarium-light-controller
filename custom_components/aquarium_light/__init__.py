@@ -6,14 +6,20 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.storage import Store
 
-from .const import DOMAIN, PLATFORMS, STORAGE_VERSION
-from .coordinator import AquariumLightCoordinator
+from typing import TYPE_CHECKING
 
-type AquariumLightConfigEntry = ConfigEntry[AquariumLightCoordinator]
+from .const import DOMAIN, PLATFORMS, STORAGE_VERSION
+
+if TYPE_CHECKING:
+    from .coordinator import AquariumLightCoordinator
+
+type AquariumLightConfigEntry = ConfigEntry["AquariumLightCoordinator"]
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: AquariumLightConfigEntry) -> bool:
     """Configure l'intégration à partir d'une entrée de configuration."""
+    from .coordinator import AquariumLightCoordinator  # import paresseux : modules purs testables seuls
+
     coordinator = AquariumLightCoordinator(hass, entry)
     await coordinator.async_load()
     await coordinator.async_config_entry_first_refresh()
