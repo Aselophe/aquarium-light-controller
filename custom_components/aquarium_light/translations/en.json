@@ -141,7 +141,7 @@
       "options": {
         "white": "White",
         "blue": "Blue",
-        "actinic": "Actinic",
+        "actinic": "Actinic (deep blue)",
         "red": "Red",
         "green": "Green",
         "uv": "UV",
@@ -157,16 +157,16 @@
     },
     "curve_mode": {
       "options": {
-        "simple": "Simple (sunrise / sunset)",
-        "points": "Manual points",
-        "night": "Night light",
+        "simple": "Sunrise and sunset (easiest)",
+        "points": "Moments of the day (time + %)",
+        "night": "Moonlight",
         "delete": "Delete this curve"
       }
     },
     "interpolation": {
       "options": {
-        "linear": "Linear",
-        "smooth": "Smooth (S-shaped)"
+        "linear": "Straight line",
+        "smooth": "Gently"
       }
     }
   },
@@ -175,14 +175,15 @@
       "init": {
         "title": "Aquarium settings",
         "menu_options": {
-          "edit_curve": "Edit a curve",
+          "edit_curve": "Edit a curve (advanced)",
           "add_program": "Add a program",
           "rename_program": "Rename a program",
           "delete_program": "Delete a program",
-          "maintenance": "Maintenance",
+          "maintenance": "Cleaning (fixed light)",
           "settings": "General settings",
-          "edit_json": "Advanced editing (JSON)"
-        }
+          "edit_json": "Expert editing (JSON text)"
+        },
+        "description": "Easiest: add the “Aquarium Light” card to your dashboard (Edit dashboard → Add card). Everything is set on one page. This menu is for advanced settings."
       },
       "add_program": {
         "title": "Add a program",
@@ -206,82 +207,82 @@
       },
       "edit_curve": {
         "title": "Edit a curve",
-        "description": "Pick the program, the role (channel) and the curve type.",
+        "description": "Choose the program, the colour, then how to set its curve.",
         "data": {
           "program": "Program",
-          "role": "Role",
-          "mode": "Curve type"
+          "role": "Colour",
+          "mode": "How to set it"
         }
       },
       "curve_simple": {
-        "title": "Simple curve – {program} / {role}",
-        "description": "Gradual sunrise and sunset, like the sun. The siesta dims the light in the middle of the day.",
+        "title": "Sunrise and sunset – {program} / {role}",
+        "description": "The light rises gently at sunrise and fades gently at sunset, like the sun. The break dims the light in the middle of the day.",
         "data": {
-          "sunrise": "Sunrise",
-          "sunset": "Sunset",
-          "ramp_min": "Transition length",
-          "peak": "Max intensity",
-          "siesta": "Siesta",
-          "siesta_start": "Siesta start",
-          "siesta_end": "Siesta end",
-          "siesta_level": "Siesta intensity"
+          "sunrise": "Switch-on time (start of sunrise)",
+          "sunset": "Switch-off time (end of sunset)",
+          "ramp_min": "Sunrise and sunset duration",
+          "peak": "Power in full daylight",
+          "siesta": "Midday break",
+          "siesta_start": "Break start",
+          "siesta_end": "Break end",
+          "siesta_level": "Power during the break"
         }
       },
       "curve_points": {
-        "title": "Manual points – {program} / {role}",
-        "description": "Points as JSON: {{\"HH:MM\": intensity in %}}. Between the last and the first point, the last value is held.",
+        "title": "Moments of the day – {program} / {role}",
+        "description": "Each moment gives a time and a power in %, for example {{\"10:00\": 0, \"12:00\": 80, \"20:00\": 0}}. Easier: the Aquarium Light card, where moments are added with buttons.",
         "data": {
-          "points_json": "Points",
-          "interpolation": "Transition between points"
+          "points_json": "Moments",
+          "interpolation": "From one moment to the next"
         }
       },
       "curve_night": {
-        "title": "Night light – {program} / {role}",
-        "description": "On between the sunset and sunrise of the main curve. With \"follow the moon\", intensity goes from the minimum (new moon) to the chosen level (full moon).",
+        "title": "Moonlight – {program} / {role}",
+        "description": "A faint light at night, between switch-off and switch-on. It can follow the moon: brighter at full moon, fainter at new moon.",
         "data": {
-          "level": "Intensity (full moon)",
-          "min_level": "Minimum intensity (new moon)",
-          "follow_phase": "Follow the moon phase",
-          "ramp_min": "Transition length"
+          "level": "Power at full moon",
+          "min_level": "Power at new moon",
+          "follow_phase": "Follow the moon phases",
+          "ramp_min": "Fade-in and fade-out duration"
         }
       },
       "edit_json": {
-        "title": "Advanced editing",
+        "title": "Expert editing (JSON text)",
         "description": "All programs as JSON: {{program: {{role: curve}}}}.",
         "data": {
           "programs_json": "Programs"
         }
       },
       "maintenance": {
-        "title": "Maintenance",
-        "description": "Fixed light while cleaning, then automatic return to the program.",
+        "title": "Cleaning (fixed light)",
+        "description": "While you clean the aquarium the light stays fixed, then the program resumes by itself.",
         "data": {
-          "maintenance_level": "Intensity",
-          "maintenance_duration": "Duration (0 = until switched off)"
+          "maintenance_level": "Power while cleaning",
+          "maintenance_duration": "Duration (0 = until you stop it)"
         }
       },
       "settings": {
         "title": "General settings",
         "data": {
           "water_type": "Water type",
-          "update_interval": "Update interval",
-          "reset_programs": "Replace programs with the water type's presets"
+          "update_interval": "How often the lamps are updated",
+          "reset_programs": "Replace my programs with the ones for this water type"
         }
       }
     },
     "error": {
       "invalid_json": "Invalid JSON.",
       "invalid_structure": "Invalid structure.",
-      "invalid_mode": "Unknown curve or transition type.",
+      "invalid_mode": "Unknown way of setting the curve.",
       "invalid_time": "Invalid time (HH:MM).",
       "invalid_intensity": "Invalid intensity (0 to 100 %, minimum ≤ level).",
-      "duplicate_time": "Two points have the same time.",
+      "duplicate_time": "Two moments have the same time.",
       "empty_profile": "The program or curve is empty.",
-      "invalid_ramp": "Invalid transition length: sunrise and sunset must differ and the day must last at least two transitions.",
-      "invalid_siesta": "Invalid siesta: it must fit within the day (after sunrise, before sunset), last at least one transition, and be dimmer than the max intensity.",
+      "invalid_ramp": "Switch-on and switch-off are too close: the day must last at least twice the sunrise duration.",
+      "invalid_siesta": "Invalid break: it must start after sunrise, end before sunset, last at least the sunrise duration, and be dimmer than full daylight.",
       "invalid_name": "Invalid or already used name.",
       "no_profile": "At least one program is required.",
-      "no_main_curve": "A program must keep at least one day curve (the night light depends on it).",
+      "no_main_curve": "A program must keep at least one daytime curve (moonlight depends on it).",
       "last_program": "The last program cannot be deleted."
     }
   },
