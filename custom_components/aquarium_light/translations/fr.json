@@ -154,6 +154,135 @@
         "freshwater": "Eau douce",
         "saltwater": "Eau de mer"
       }
+    },
+    "curve_mode": {
+      "options": {
+        "simple": "Simple (lever / coucher)",
+        "points": "Points manuels",
+        "night": "Lumière de nuit",
+        "delete": "Supprimer cette courbe"
+      }
+    },
+    "interpolation": {
+      "options": {
+        "linear": "Linéaire",
+        "smooth": "Douce (en S)"
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Réglages de l'aquarium",
+        "menu_options": {
+          "edit_curve": "Modifier une courbe",
+          "add_program": "Ajouter un programme",
+          "rename_program": "Renommer un programme",
+          "delete_program": "Supprimer un programme",
+          "maintenance": "Maintenance",
+          "settings": "Réglages généraux",
+          "edit_json": "Édition avancée (JSON)"
+        }
+      },
+      "add_program": {
+        "title": "Ajouter un programme",
+        "data": {
+          "name": "Nom",
+          "copy_from": "Copier depuis (facultatif)"
+        }
+      },
+      "rename_program": {
+        "title": "Renommer un programme",
+        "data": {
+          "program": "Programme",
+          "new_name": "Nouveau nom"
+        }
+      },
+      "delete_program": {
+        "title": "Supprimer un programme",
+        "data": {
+          "program": "Programme"
+        }
+      },
+      "edit_curve": {
+        "title": "Modifier une courbe",
+        "description": "Choisissez le programme, le rôle (canal) et le type de courbe.",
+        "data": {
+          "program": "Programme",
+          "role": "Rôle",
+          "mode": "Type de courbe"
+        }
+      },
+      "curve_simple": {
+        "title": "Courbe simple – {program} / {role}",
+        "description": "Lever et coucher progressifs, comme le soleil. La sieste baisse la lumière en milieu de journée.",
+        "data": {
+          "sunrise": "Lever",
+          "sunset": "Coucher",
+          "ramp_min": "Durée des transitions",
+          "peak": "Intensité max",
+          "siesta": "Sieste",
+          "siesta_start": "Début de la sieste",
+          "siesta_end": "Fin de la sieste",
+          "siesta_level": "Intensité pendant la sieste"
+        }
+      },
+      "curve_points": {
+        "title": "Points manuels – {program} / {role}",
+        "description": "Points au format JSON : {{\"HH:MM\": intensité en %}}. Entre le dernier et le premier point, la valeur du dernier point est maintenue.",
+        "data": {
+          "points_json": "Points",
+          "interpolation": "Transition entre les points"
+        }
+      },
+      "curve_night": {
+        "title": "Lumière de nuit – {program} / {role}",
+        "description": "Allumée entre le coucher et le lever de la courbe principale. Avec « suivre la lune », l'intensité va du minimum (nouvelle lune) au niveau choisi (pleine lune).",
+        "data": {
+          "level": "Intensité (pleine lune)",
+          "min_level": "Intensité minimale (nouvelle lune)",
+          "follow_phase": "Suivre la phase de la lune",
+          "ramp_min": "Durée des transitions"
+        }
+      },
+      "edit_json": {
+        "title": "Édition avancée",
+        "description": "Tous les programmes au format JSON : {{programme: {{rôle: courbe}}}}.",
+        "data": {
+          "programs_json": "Programmes"
+        }
+      },
+      "maintenance": {
+        "title": "Maintenance",
+        "description": "Lumière fixe pendant l'entretien, puis retour automatique au programme.",
+        "data": {
+          "maintenance_level": "Intensité",
+          "maintenance_duration": "Durée (0 = jusqu'à l'arrêt manuel)"
+        }
+      },
+      "settings": {
+        "title": "Réglages généraux",
+        "data": {
+          "water_type": "Type d'eau",
+          "update_interval": "Fréquence de mise à jour",
+          "reset_programs": "Remplacer les programmes par ceux du type d'eau"
+        }
+      }
+    },
+    "error": {
+      "invalid_json": "JSON invalide.",
+      "invalid_structure": "Structure invalide.",
+      "invalid_mode": "Type de courbe ou de transition inconnu.",
+      "invalid_time": "Heure invalide (format HH:MM).",
+      "invalid_intensity": "Intensité invalide (0 à 100 %, minimum ≤ niveau).",
+      "duplicate_time": "Deux points ont la même heure.",
+      "empty_profile": "Le programme ou la courbe est vide.",
+      "invalid_ramp": "Durée de transition invalide : le lever et le coucher doivent être différents et la journée doit durer au moins deux transitions.",
+      "invalid_siesta": "Sieste invalide : elle doit être comprise dans la journée (après le lever et avant le coucher), durer au moins une transition, et être moins forte que l'intensité max.",
+      "invalid_name": "Nom invalide ou déjà utilisé.",
+      "no_profile": "Il faut au moins un programme.",
+      "no_main_curve": "Un programme doit garder au moins une courbe de jour (la lumière de nuit en dépend).",
+      "last_program": "Impossible de supprimer le dernier programme."
     }
   }
 }

@@ -154,6 +154,135 @@
         "freshwater": "Freshwater",
         "saltwater": "Saltwater"
       }
+    },
+    "curve_mode": {
+      "options": {
+        "simple": "Simple (sunrise / sunset)",
+        "points": "Manual points",
+        "night": "Night light",
+        "delete": "Delete this curve"
+      }
+    },
+    "interpolation": {
+      "options": {
+        "linear": "Linear",
+        "smooth": "Smooth (S-shaped)"
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Aquarium settings",
+        "menu_options": {
+          "edit_curve": "Edit a curve",
+          "add_program": "Add a program",
+          "rename_program": "Rename a program",
+          "delete_program": "Delete a program",
+          "maintenance": "Maintenance",
+          "settings": "General settings",
+          "edit_json": "Advanced editing (JSON)"
+        }
+      },
+      "add_program": {
+        "title": "Add a program",
+        "data": {
+          "name": "Name",
+          "copy_from": "Copy from (optional)"
+        }
+      },
+      "rename_program": {
+        "title": "Rename a program",
+        "data": {
+          "program": "Program",
+          "new_name": "New name"
+        }
+      },
+      "delete_program": {
+        "title": "Delete a program",
+        "data": {
+          "program": "Program"
+        }
+      },
+      "edit_curve": {
+        "title": "Edit a curve",
+        "description": "Pick the program, the role (channel) and the curve type.",
+        "data": {
+          "program": "Program",
+          "role": "Role",
+          "mode": "Curve type"
+        }
+      },
+      "curve_simple": {
+        "title": "Simple curve – {program} / {role}",
+        "description": "Gradual sunrise and sunset, like the sun. The siesta dims the light in the middle of the day.",
+        "data": {
+          "sunrise": "Sunrise",
+          "sunset": "Sunset",
+          "ramp_min": "Transition length",
+          "peak": "Max intensity",
+          "siesta": "Siesta",
+          "siesta_start": "Siesta start",
+          "siesta_end": "Siesta end",
+          "siesta_level": "Siesta intensity"
+        }
+      },
+      "curve_points": {
+        "title": "Manual points – {program} / {role}",
+        "description": "Points as JSON: {{\"HH:MM\": intensity in %}}. Between the last and the first point, the last value is held.",
+        "data": {
+          "points_json": "Points",
+          "interpolation": "Transition between points"
+        }
+      },
+      "curve_night": {
+        "title": "Night light – {program} / {role}",
+        "description": "On between the sunset and sunrise of the main curve. With \"follow the moon\", intensity goes from the minimum (new moon) to the chosen level (full moon).",
+        "data": {
+          "level": "Intensity (full moon)",
+          "min_level": "Minimum intensity (new moon)",
+          "follow_phase": "Follow the moon phase",
+          "ramp_min": "Transition length"
+        }
+      },
+      "edit_json": {
+        "title": "Advanced editing",
+        "description": "All programs as JSON: {{program: {{role: curve}}}}.",
+        "data": {
+          "programs_json": "Programs"
+        }
+      },
+      "maintenance": {
+        "title": "Maintenance",
+        "description": "Fixed light while cleaning, then automatic return to the program.",
+        "data": {
+          "maintenance_level": "Intensity",
+          "maintenance_duration": "Duration (0 = until switched off)"
+        }
+      },
+      "settings": {
+        "title": "General settings",
+        "data": {
+          "water_type": "Water type",
+          "update_interval": "Update interval",
+          "reset_programs": "Replace programs with the water type's presets"
+        }
+      }
+    },
+    "error": {
+      "invalid_json": "Invalid JSON.",
+      "invalid_structure": "Invalid structure.",
+      "invalid_mode": "Unknown curve or transition type.",
+      "invalid_time": "Invalid time (HH:MM).",
+      "invalid_intensity": "Invalid intensity (0 to 100 %, minimum ≤ level).",
+      "duplicate_time": "Two points have the same time.",
+      "empty_profile": "The program or curve is empty.",
+      "invalid_ramp": "Invalid transition length: sunrise and sunset must differ and the day must last at least two transitions.",
+      "invalid_siesta": "Invalid siesta: it must fit within the day (after sunrise, before sunset), last at least one transition, and be dimmer than the max intensity.",
+      "invalid_name": "Invalid or already used name.",
+      "no_profile": "At least one program is required.",
+      "no_main_curve": "A program must keep at least one day curve (the night light depends on it).",
+      "last_program": "The last program cannot be deleted."
     }
   }
 }
