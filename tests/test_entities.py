@@ -27,7 +27,7 @@ async def test_aquarium_and_lamp_devices(hass, freezer):
     assert aq.name == "Bac salon" and lamp.name == "Lampe" and lamp.via_device_id == aq.id
     sel = state(hass, "select", f"{entry.entry_id}_active_profile")
     assert sel.state == "Normal" and sel.attributes["options"] == ["Normal", "Anti-algues"]
-    sens = state(hass, "sensor", f"{lamp_id}_0_intensity")
+    sens = state(hass, "sensor", f"{lamp_id}_light.a_brightness_intensity")
     assert sens.state == "80.0" and sens.attributes["role"] == "white"
     assert sens.attributes["point_precedent"] == "11:00 → 80.0 %"
     assert sens.attributes["point_suivant"] == "19:00 → 80.0 %"
@@ -74,7 +74,7 @@ async def test_lamp_program_select(hass, freezer):
     entry, on, _ = await setup_aquarium(hass, freezer, when="2026-12-22 14:00:00")
     lamp_id = next(iter(entry.subentries))
     sel = eid(hass, "select", f"{lamp_id}_lamp_program")
-    sens = eid(hass, "sensor", f"{lamp_id}_0_intensity")
+    sens = eid(hass, "sensor", f"{lamp_id}_light.a_brightness_intensity")
     await hass.services.async_call("select", "select_option", {"entity_id": sel, "option": "Anti-algues"}, blocking=True)
     assert hass.states.get(sens).state == "20.0" and hass.states.get(sens).attributes["programme"] == "Anti-algues"
     await hass.services.async_call("select", "select_option", {"entity_id": sel, "option": "follow"}, blocking=True)
@@ -87,8 +87,26 @@ async def test_moon_sensor_attributes(hass, freezer):
     entry, on, _ = await setup_aquarium(hass, freezer, when="2026-12-22 23:00:00",
                                         lights={"light.m": {"supported_color_modes": ["brightness"]}}, lamps=lamps)
     lamp_id = next(iter(entry.subentries))
-    sens = state(hass, "sensor", f"{lamp_id}_0_intensity")
+    sens = state(hass, "sensor", f"{lamp_id}_light.m_brightness_intensity")
     assert sens.attributes["phase_lune"] == "full_moon" and sens.attributes["eclairement_lune"] >= 95
     assert 2.8 <= float(sens.state) <= 3.0
     await tick(hass, freezer, 30)
 
+
+
+async def test_reconfigured_lamp_has_no_stale_channel_sensors(hass, freezer):
+    rgb = {"title": "Rampe", "data": {"modes": {"light.c": "rgb"}, "channels": [
+        {"entity_id": "light.c", "component": c, "role": r, "scale": 100, "offset_min": 0}
+        for c, r in (("r", "red"), ("g", "green"), ("b", "blue"))]}}
+    entry, on, _ = await setup_aquarium(hass, freezer, lights={"light.c": {"supported_color_modes": ["rgb"]}}, lamps=[rgb])
+    sub = next(iter(entry.subentries.values()))
+    reg = er.async_get(hass)
+    blue = eid(hass, "sensor", f"{sub.subentry_id}_light.c_b_intensity")
+    data = {"modes": {"light.c": "rgb"}, "channels": [
+        {"entity_id": "light.c", "component": "b", "role": "blue", "scale": 100, "offset_min": 0}]}
+    hass.config_entries.async_update_subentry(entry, sub, data=data)
+    await hass.async_block_till_done()
+    sensors = [e for e in er.async_entries_for_config_entry(reg, entry.entry_id)
+               if e.domain == "sensor" and e.unique_id.endswith("_intensity")]
+    assert [e.entity_id for e in sensors] == [blue]
+    assert hass.states.get(blue).attributes["role"] == "blue"

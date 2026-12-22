@@ -7,11 +7,30 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import CONF_WATER_TYPE, DOMAIN
 from .coordinator import AquariumCoordinator
-from .engine import ChannelValue, Lamp
+from .engine import Channel, ChannelValue, Lamp
 from .labels import label
 
 MANUFACTURER = "Aquarium Light Controller"
 VERSION = "2.0.0"
+
+AQUARIUM_KEYS = ("active_profile", "auto_cycle", "maintenance", "max_intensity", "phase", "maintenance_end")
+LAMP_KEYS = ("lamp_program",)
+
+
+def channel_unique_id(lamp: Lamp, channel: Channel) -> str:
+    """Identifiant stable d'un capteur de canal : entité + composante (uniques dans une lampe)."""
+    return f"{lamp.lamp_id}_{channel.entity_id}_{channel.component}_intensity"
+
+
+def expected_unique_ids(coordinator: AquariumCoordinator) -> set[str]:
+    """Tous les unique_id que l'aquarium doit fournir avec sa configuration actuelle."""
+    entry_id = coordinator.config_entry.entry_id
+    ids = {f"{entry_id}_{key}" for key in AQUARIUM_KEYS}
+    for lamp in coordinator.lamps:
+        ids |= {f"{lamp.lamp_id}_{key}" for key in LAMP_KEYS}
+        ids |= {channel_unique_id(lamp, channel) for channel in lamp.channels}
+    return ids
+
 
 class AquariumEntity(CoordinatorEntity[AquariumCoordinator]):
     """Entité de l'appareil « aquarium »."""

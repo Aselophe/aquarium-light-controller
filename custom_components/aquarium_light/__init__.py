@@ -42,9 +42,21 @@ async def async_setup_entry(hass: HomeAssistant, entry: AquariumConfigEntry) -> 
     # abonné permanent : les lampes sont pilotées même si toutes les entités sont désactivées
     entry.async_on_unload(coordinator.async_add_listener(lambda: None))
 
+    _async_remove_stale_entities(hass, entry)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
     return True
+
+
+def _async_remove_stale_entities(hass: HomeAssistant, entry: AquariumConfigEntry) -> None:
+    """Supprime les entités d'anciens canaux ou lampes (après une reconfiguration)."""
+    from .entity import expected_unique_ids
+
+    expected = expected_unique_ids(entry.runtime_data)
+    registry = er.async_get(hass)
+    for reg_entry in er.async_entries_for_config_entry(registry, entry.entry_id):
+        if reg_entry.unique_id not in expected:
+            registry.async_remove(reg_entry.entity_id)
 
 
 async def _async_update_listener(hass: HomeAssistant, entry: AquariumConfigEntry) -> None:

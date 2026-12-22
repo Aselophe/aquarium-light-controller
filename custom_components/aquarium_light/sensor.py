@@ -13,6 +13,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from .const import MOON_ROLE
 from .curve import format_time
 from .engine import PHASES, Lamp
+from .entity import channel_unique_id
 from .entity import AquariumEntity, LampEntity
 from .labels import label
 
@@ -82,7 +83,7 @@ class ChannelIntensitySensor(LampEntity, SensorEntity):
         super().__init__(coordinator, lamp, "channel_intensity")
         self.index = index
         self.channel = lamp.channels[index]
-        self._attr_unique_id = f"{lamp.lamp_id}_{index}_intensity"
+        self._attr_unique_id = channel_unique_id(lamp, self.channel)
         self._attr_translation_placeholders = {"role": label(coordinator.hass, self.channel.role)}
 
     @property
