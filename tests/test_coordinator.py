@@ -146,3 +146,21 @@ async def test_migration_v1(hass, freezer, hass_storage):
     assert hass.states.get(old_select).state == "Anti-algues"
     # 16:00 avec Anti-algues : 1/255 → 0,4 % au point de départ
     assert on[-1].data == {"entity_id": "light.a", "brightness": 1}
+
+
+async def test_one_failing_lamp_does_not_block_others(hass, freezer):
+    from .common import white_lamp
+    entry, on, _ = await setup_aquarium(
+        hass, freezer, lights={"light.a": {"supported_color_modes": ["brightness"]}, "light.b": {"supported_color_modes": ["brightness"]}},
+        lamps=[white_lamp("light.a", "A"), white_lamp("light.b", "B")])
+    received = []
+
+    async def turn_on(call):
+        if call.data["entity_id"] == "light.a":
+            raise RuntimeError("intégration tierce en panne")
+        received.append(call.data)
+
+    hass.services.async_register("light", "turn_on", turn_on)
+    await entry.runtime_data.async_set_max_intensity(50)
+    assert received == [{"entity_id": "light.b", "brightness": 102}]
+    assert entry.runtime_data.last_update_success

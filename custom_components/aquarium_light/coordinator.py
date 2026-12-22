@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
 from datetime import datetime, timedelta
 import logging
@@ -35,6 +36,8 @@ if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
 
 _LOGGER = logging.getLogger(__name__)
+
+SEND_TIMEOUT = 10  # secondes par commande envoyée à une lampe
 
 
 class AquariumCoordinator(DataUpdateCoordinator[EngineResult]):
@@ -274,9 +277,13 @@ class AquariumCoordinator(DataUpdateCoordinator[EngineResult]):
             ):
                 data["transition"] = self.update_seconds
             try:
-                await self.hass.services.async_call("light", command.service, data, blocking=True)
-            except HomeAssistantError as err:
+                async with asyncio.timeout(SEND_TIMEOUT):
+                    await self.hass.services.async_call("light", command.service, data, blocking=True)
+            except (HomeAssistantError, TimeoutError) as err:
                 _LOGGER.warning("Échec de light.%s sur %s : %s", command.service, entity_id, err)
+                continue
+            except Exception:  # noqa: BLE001 - une intégration tierce ne doit pas bloquer les autres lampes
+                _LOGGER.exception("Erreur inattendue de light.%s sur %s", command.service, entity_id)
                 continue
             self._last_sent[entity_id] = command
         self._force = False
