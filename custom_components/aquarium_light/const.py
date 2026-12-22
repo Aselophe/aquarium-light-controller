@@ -32,3 +32,22 @@ DEFAULT_PROFILES: Final[dict[str, dict[str, int]]] = {
     "Entretien": {"00:00": 255, "23:59": 255},
     "Anti-algues": {"16:00": 1, "17:30": 100, "19:30": 100, "21:00": 0},
 }
+
+# ---------------------------------------------------------------- version 2
+from .program import MOON_ROLE, ROLES, WATER_TYPES  # noqa: E402  (réexport)
+
+CONF_PROGRAMS: Final = "programs"
+CONF_WATER_TYPE: Final = "water_type"
+CONF_MAINTENANCE_LEVEL: Final = "maintenance_level"
+CONF_MAINTENANCE_DURATION: Final = "maintenance_duration"
+CONF_UPDATE_INTERVAL: Final = "update_interval"
+
+SUBENTRY_LAMP: Final = "lamp"
+
+DEFAULT_OPTIONS_BASE: Final[dict[str, int]] = {
+    CONF_MAINTENANCE_LEVEL: 100,
+    CONF_MAINTENANCE_DURATION: 60,
+    CONF_UPDATE_INTERVAL: 30,
+}
+
+__all__ = ["MOON_ROLE", "ROLES", "WATER_TYPES"]
