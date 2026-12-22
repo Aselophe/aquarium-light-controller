@@ -8,7 +8,11 @@ from homeassistant.helpers.storage import Store
 
 from typing import TYPE_CHECKING
 
-from .const import DOMAIN, PLATFORMS, STORAGE_VERSION
+from homeassistant.const import Platform
+
+from .const import DOMAIN, STORAGE_VERSION
+
+PLATFORMS = [Platform.SELECT, Platform.SENSOR, Platform.SWITCH]
 
 if TYPE_CHECKING:
     from .coordinator import AquariumLightCoordinator

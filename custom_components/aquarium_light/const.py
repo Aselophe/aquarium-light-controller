@@ -1,15 +1,13 @@
-"""Constantes de l'intégration Aquarium Light Controller."""
+"""Constantes de l'intégration Aquarium Light Controller (Python pur, sans Home Assistant)."""
 
 from __future__ import annotations
 
 from datetime import timedelta
 from typing import Final
 
-from homeassistant.const import Platform
 
 DOMAIN: Final = "aquarium_light"
 
-PLATFORMS: Final = [Platform.SELECT, Platform.SENSOR, Platform.SWITCH]
 
 CONF_LIGHT_ENTITY: Final = "light_entity"
 CONF_PROFILES: Final = "profiles"
