@@ -284,5 +284,49 @@
       "no_main_curve": "A program must keep at least one day curve (the night light depends on it).",
       "last_program": "The last program cannot be deleted."
     }
+  },
+  "services": {
+    "start_maintenance": {
+      "name": "Start maintenance",
+      "description": "Fixed light while cleaning, then automatic return to the program.",
+      "fields": {
+        "aquarium": {
+          "name": "Aquarium",
+          "description": "Target aquarium."
+        },
+        "duration_min": {
+          "name": "Duration",
+          "description": "Minutes before automatic return (0 = until stopped). Default: aquarium setting."
+        },
+        "level": {
+          "name": "Intensity",
+          "description": "Intensity in %. Default: aquarium setting."
+        }
+      }
+    },
+    "stop_maintenance": {
+      "name": "Stop maintenance",
+      "description": "Return to the program.",
+      "fields": {
+        "aquarium": {
+          "name": "Aquarium",
+          "description": "Target aquarium."
+        }
+      }
+    },
+    "set_program": {
+      "name": "Set program",
+      "description": "Activates one of the aquarium's programs.",
+      "fields": {
+        "aquarium": {
+          "name": "Aquarium",
+          "description": "Target aquarium."
+        },
+        "program": {
+          "name": "Program",
+          "description": "Program name."
+        }
+      }
+    }
   }
 }

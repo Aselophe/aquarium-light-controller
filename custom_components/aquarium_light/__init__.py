@@ -8,10 +8,11 @@ from typing import TYPE_CHECKING
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import config_validation as cv, entity_registry as er
 from homeassistant.helpers.storage import Store
 
 from .const import DOMAIN, STORAGE_VERSION, SUBENTRY_LAMP
+from .services import async_register_services
 
 if TYPE_CHECKING:
     from .coordinator import AquariumCoordinator
@@ -19,6 +20,14 @@ if TYPE_CHECKING:
 PLATFORMS = [Platform.NUMBER, Platform.SELECT, Platform.SENSOR, Platform.SWITCH]
 
 type AquariumConfigEntry = ConfigEntry["AquariumCoordinator"]
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
+
+async def async_setup(hass: HomeAssistant, config: dict) -> bool:
+    """Enregistre les services de l'intégration."""
+    async_register_services(hass)
+    return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: AquariumConfigEntry) -> bool:

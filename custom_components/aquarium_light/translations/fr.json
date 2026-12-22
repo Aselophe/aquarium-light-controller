@@ -284,5 +284,49 @@
       "no_main_curve": "Un programme doit garder au moins une courbe de jour (la lumière de nuit en dépend).",
       "last_program": "Impossible de supprimer le dernier programme."
     }
+  },
+  "services": {
+    "start_maintenance": {
+      "name": "Démarrer la maintenance",
+      "description": "Lumière fixe pour l'entretien, puis retour automatique au programme.",
+      "fields": {
+        "aquarium": {
+          "name": "Aquarium",
+          "description": "Aquarium concerné."
+        },
+        "duration_min": {
+          "name": "Durée",
+          "description": "Minutes avant le retour automatique (0 = jusqu'à l'arrêt). Par défaut : réglage de l'aquarium."
+        },
+        "level": {
+          "name": "Intensité",
+          "description": "Intensité en %. Par défaut : réglage de l'aquarium."
+        }
+      }
+    },
+    "stop_maintenance": {
+      "name": "Arrêter la maintenance",
+      "description": "Retour au programme.",
+      "fields": {
+        "aquarium": {
+          "name": "Aquarium",
+          "description": "Aquarium concerné."
+        }
+      }
+    },
+    "set_program": {
+      "name": "Changer de programme",
+      "description": "Active un programme de l'aquarium.",
+      "fields": {
+        "aquarium": {
+          "name": "Aquarium",
+          "description": "Aquarium concerné."
+        },
+        "program": {
+          "name": "Programme",
+          "description": "Nom du programme."
+        }
+      }
+    }
   }
 }
