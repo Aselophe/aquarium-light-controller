@@ -96,3 +96,17 @@ test("errors are plain words in both languages", () => {
   assert.equal(errorText("last_program", "en"), "The last program cannot be deleted.");
   assert.equal(errorText("strange", "fr"), "Erreur : strange");
 });
+
+test("addMoment after the chosen moment", () => {
+  assert.equal(addMoment(DAYCURVE, "11:00").time, "15:00");
+  const late = addMoment(DAYCURVE, "20:00");
+  assert.equal(late.time, "21:00");
+  assert.equal(late.curve.points["21:00"], 0);
+  assert.equal(addMoment(curve({ "10:00": 0, "23:30": 5 }), "23:30").time, "23:55");
+});
+
+test("moments keep the midnight link", () => {
+  const c = { ...DAYCURVE, wrap: "cyclic" };
+  assert.equal(setMoment(c, "11:00", { value: 10 }).curve.wrap, "cyclic");
+  assert.equal(addMoment(c).curve.wrap, "cyclic");
+});

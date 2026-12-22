@@ -76,13 +76,30 @@ export function stepMoment(curve, time, field, direction) {
   return setMoment(curve, time, { time: formatHM(minute) });
 }
 
-/** Ajoute un moment au milieu du plus grand écart entre deux moments. */
-export function addMoment(curve) {
+/**
+ * Ajoute un moment : juste après le moment choisi (`after`), au milieu de l'écart
+ * avec le suivant, ou une heure plus tard s'il est le dernier. Sans moment choisi :
+ * au milieu du plus grand écart entre deux moments.
+ */
+export function addMoment(curve, after = null) {
   const list = moments(curve);
+  const put = (minute, value) => {
+    const time = formatHM(minute);
+    if (time in curve.points) return null;
+    return { curve: { ...curve, points: sorted({ ...curve.points, [time]: value }) }, time };
+  };
+  const index = list.findIndex((m) => m.time === after);
+  if (index >= 0) {
+    const current = list[index];
+    const next = list[index + 1];
+    const result = next
+      ? put(snapMinute((current.minute + next.minute) / 2), Math.round((current.value + next.value) / 2))
+      : put(Math.min(current.minute + 60, LAST_MINUTE), current.value);
+    if (result) return result;
+  }
   let best = null;
   const consider = (start, end, value) => {
-    const mid = snapMinute((start + end) / 2);
-    const minute = Math.min(mid, LAST_MINUTE);
+    const minute = Math.min(snapMinute((start + end) / 2), LAST_MINUTE);
     if (end - start >= 10 && !(formatHM(minute) in curve.points) && (!best || end - start > best.gap)) {
       best = { gap: end - start, minute, value };
     }
@@ -94,9 +111,7 @@ export function addMoment(curve) {
   for (let i = 0; i + 1 < list.length; i++) {
     consider(list[i].minute, list[i + 1].minute, Math.round((list[i].value + list[i + 1].value) / 2));
   }
-  if (!best) return { curve, time: null };
-  const time = formatHM(best.minute);
-  return { curve: { ...curve, points: sorted({ ...curve.points, [time]: best.value }) }, time };
+  return best ? put(best.minute, best.value) : { curve, time: null };
 }
 
 export function removeMoment(curve, time) {
@@ -132,7 +147,7 @@ export const ERRORS = {
     invalid_ramp: "L'allumage et l'extinction sont trop proches.",
     invalid_siesta: "La pause de midi n'est pas valable.",
     invalid_name: "Ce nom est vide ou déjà utilisé.",
-    unknown_program: "Ce programme n'existe plus. La carte va se recharger.",
+    unknown_program: "Ce programme n'existe plus : la carte a été mise à jour.",
     last_program: "Impossible de supprimer le dernier programme.",
     unknown_lamp: "Cette lampe n'existe plus.",
     not_loaded: "L'aquarium n'est pas disponible pour le moment.",
@@ -140,6 +155,7 @@ export const ERRORS = {
     invalid_mode: "Données de courbe inconnues.",
     invalid_structure: "Données invalides.",
     invalid_format: "Valeur invalide.",
+    save_first: "Enregistrez ou annulez d'abord vos changements.",
     unknown: "Erreur : {code}",
   },
   en: {
@@ -151,7 +167,7 @@ export const ERRORS = {
     invalid_ramp: "Switch-on and switch-off are too close.",
     invalid_siesta: "The midday break is not valid.",
     invalid_name: "This name is empty or already used.",
-    unknown_program: "This program no longer exists. The card will reload.",
+    unknown_program: "This program no longer exists: the card has been updated.",
     last_program: "The last program cannot be deleted.",
     unknown_lamp: "This lamp no longer exists.",
     not_loaded: "The aquarium is not available right now.",
@@ -159,6 +175,7 @@ export const ERRORS = {
     invalid_mode: "Unknown curve data.",
     invalid_structure: "Invalid data.",
     invalid_format: "Invalid value.",
+    save_first: "Save or cancel your changes first.",
     unknown: "Error: {code}",
   },
 };

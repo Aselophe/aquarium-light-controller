@@ -26,7 +26,7 @@ test("refresh keeps draft", async () => {
                                                          roles_in_use: ["white"], now_minute: 0 }) };
   await card.refresh();
   assert.deepEqual(card._samples, { white: [[0, 1]] });
-  card._draft = { program: {}, settings: {} };
+  card._draft = { name: "Normal", program: {}, settings: {}, base: {} };
   card._samples = { white: [[0, 9]] };
   await card.refresh();
   assert.deepEqual(card._samples, { white: [[0, 9]] });
@@ -42,7 +42,7 @@ test("preview error disables save state", async () => {
   card._render = () => {};
   card.setConfig({ type: "custom:aquarium-light-card", aquarium: "E1" });
   card._hass = { language: "fr", callWS: async () => { const e = new Error("x"); e.code = "invalid_ramp"; throw e; } };
-  card._draft = { program: { white: {} }, settings: {} };
+  card._draft = { name: "Normal", program: { white: {} }, settings: {}, base: {} };
   await card._preview(true);
   assert.equal(card._error, "invalid_ramp");
 });
@@ -78,7 +78,7 @@ test("changing aquarium in config drops the draft and reloads", async () => {
   const calls = [];
   card.setConfig({ type: "custom:aquarium-light-card", aquarium: "E1" });
   card._hass = { language: "fr", callWS: async (m) => { calls.push(m); return { samples: {}, programs: {}, active_program: "Normal", roles_in_use: [], now_minute: 0 }; } };
-  card._draft = { program: {}, settings: {} };
+  card._draft = { name: "Normal", program: {}, settings: {}, base: {} };
   card._error = "invalid_ramp";
   card.setConfig({ type: "custom:aquarium-light-card", aquarium: "E2" });
   await new Promise((r) => setTimeout(r, 0));
@@ -127,8 +127,8 @@ test("stepping a moment creates a draft and asks for a preview", async () => {
 test("a time already taken is refused with a message", async () => {
   const { card } = makeCard();
   await card._act("time", { time: "11:00", value: "19:00" });
-  assert.equal(card._error, "duplicate_time");
-  assert.equal(card._errorParams.time, "19:00");
+  assert.equal(card._notice, "duplicate_time");
+  assert.equal(card._noticeParams.time, "19:00");
   assert.ok(!card._draft || "11:00" in card._draft.program.white.points);
 });
 
@@ -175,3 +175,65 @@ test("moon switch adds and removes the moon curve", async () => {
   await card._act("moon", { value: false });
   assert.equal("moon" in card._draft.program, false);
 });
+
+test("a message about another action never blocks Save", async () => {
+  const { card, calls } = makeCard();
+  await card._act("step", { time: "11:00", field: "value", dir: 1 });
+  await card._act("program", { value: "Autre" });
+  assert.equal(card._notice, "save_first");
+  await card._act("time", { time: "11:00", value: "19:00" });
+  await card._act("save");
+  assert.ok(calls.some((c) => c.type === "aquarium_light/save"));
+});
+
+test("the draft is saved to the program it was made from", async () => {
+  const { card, calls } = makeCard();
+  await card._act("step", { time: "11:00", field: "value", dir: 1 });
+  const other = STATE();
+  other.programs.Autre = clone(other.programs.Normal);
+  other.active_program = "Autre";
+  card._state = other; // un rafraîchissement : le programme a changé ailleurs
+  await card._act("save");
+  const save = calls.find((c) => c.type === "aquarium_light/save");
+  assert.equal(save.name, "Normal");
+});
+
+test("program form is not applied over unsaved changes", async () => {
+  const { card, calls } = makeCard();
+  await card._act("form", { form: "delete" });
+  await card._act("step", { time: "11:00", field: "value", dir: 1 });
+  await card._act("form-ok", {});
+  assert.equal(calls.filter((c) => c.type === "aquarium_light/program_delete").length, 0);
+  assert.equal(card._notice, "save_first");
+});
+
+test("save does not undo a setting changed elsewhere", async () => {
+  const { card, calls } = makeCard();
+  await card._act("step", { time: "11:00", field: "value", dir: 1 });
+  card._state = { ...card._state, max_intensity: 30, auto_enabled: false };
+  await card._act("save");
+  assert.equal(calls.filter((c) => c.type === "aquarium_light/settings").length, 0);
+});
+
+test("unchanged sections are not rebuilt and typed values stay out of the html", () => {
+  const { card } = makeCard();
+  let writes = 0;
+  const el = { set innerHTML(v) { writes += 1; }, hidden: false };
+  card.shadowRoot.querySelector = () => el;
+  card._section("moments", "<b>x</b>");
+  card._section("moments", "<b>x</b>");
+  assert.equal(writes, 1);
+  const a = card._momentsHtml();
+  card._draft = { name: "Normal", program: { white: { ...STATE().programs.Normal.white, points: { "10:00": 0, "11:00": 55, "19:00": 80, "20:00": 0 } } }, settings: {}, base: {} };
+  assert.equal(card._momentsHtml(), a);
+});
+
+test("dots can be dragged up and down on a phone", () => {
+  const { card } = makeCard();
+  const classes = {};
+  card._svg = { setAttribute() {}, classList: { toggle: (c, on) => { classes[c] = on; } }, innerHTML: "" };
+  card._drawChart();
+  assert.equal(classes.editing, true);
+});
+
+const clone = (o) => JSON.parse(JSON.stringify(o));

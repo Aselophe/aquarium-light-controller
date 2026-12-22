@@ -21,11 +21,10 @@ const TEXT = {
     phase: { night: "nuit", sunrise: "lever en cours", day: "jour", siesta: "pause de midi", sunset: "coucher en cours", maintenance: "nettoyage", off: "allumage automatique arrêté" },
     roles: { white: "Blanc", blue: "Bleu", actinic: "Bleu profond", red: "Rouge", green: "Vert", uv: "UV", moon: "Lune" },
     now: "Maintenant", yes: "oui", no: "non",
-    auto: "Allumage automatique", autoHelp: "Non : la lampe ne suit plus la courbe.",
+    auto: "Allumage automatique", autoHelp: "Non : la lampe n'est plus pilotée, vous l'allumez et l'éteignez vous-même.",
     program: "Programme", newP: "Nouveau", rename: "Renommer", del: "Supprimer",
     newName: "Nom du nouveau programme", renameTo: "Nouveau nom", delAsk: (n) => `Supprimer le programme « ${n} » ?`,
     create: "Créer", ok: "Valider", cancel: "Annuler", confirmDel: "Oui, supprimer",
-    saveFirst: "Enregistrez ou annulez vos changements avant de changer de programme.",
     curve: "Courbe de la journée", curveHelp: "Chaque moment donne une heure et une puissance. La lumière passe en douceur d'un moment au suivant. Touchez un rond ou une ligne pour le choisir.",
     hour: "Heure", power: "Puissance", addMoment: "+ Ajouter un moment", removeMoment: "Supprimer ce moment",
     noCurve: "Pas encore de courbe pour cette couleur : elle reste éteinte.", createCurve: "Créer sa courbe",
@@ -46,11 +45,10 @@ const TEXT = {
     phase: { night: "night", sunrise: "sunrise", day: "day", siesta: "midday break", sunset: "sunset", maintenance: "cleaning", off: "automatic switch-on stopped" },
     roles: { white: "White", blue: "Blue", actinic: "Deep blue", red: "Red", green: "Green", uv: "UV", moon: "Moon" },
     now: "Now", yes: "yes", no: "no",
-    auto: "Automatic switch-on", autoHelp: "No: the lamp no longer follows the curve.",
+    auto: "Automatic switch-on", autoHelp: "No: the lamp is no longer driven, you switch it on and off yourself.",
     program: "Program", newP: "New", rename: "Rename", del: "Delete",
     newName: "Name of the new program", renameTo: "New name", delAsk: (n) => `Delete the program “${n}”?`,
     create: "Create", ok: "OK", cancel: "Cancel", confirmDel: "Yes, delete",
-    saveFirst: "Save or cancel your changes before switching program.",
     curve: "Light over the day", curveHelp: "Each moment gives a time and a power. The light moves gently from one moment to the next. Tap a dot or a line to pick it.",
     hour: "Time", power: "Power", addMoment: "+ Add a moment", removeMoment: "Delete this moment",
     noCurve: "No curve for this colour yet: it stays off.", createCurve: "Create its curve",
@@ -104,6 +102,7 @@ const STYLE = `
   .tab.sel { border: 2px solid var(--primary-text-color); font-weight: 600; }
   .dot { width: 12px; height: 12px; border-radius: 50%; display: inline-block; }
   svg { display: block; width: 100%; user-select: none; -webkit-user-select: none; touch-action: pan-y; }
+  svg.editing { touch-action: none; }
   .grid { stroke: var(--divider-color, #ddd); stroke-width: 1; }
   .label { fill: var(--secondary-text-color); font-size: 11px; }
   .nowline { stroke: var(--primary-color); stroke-width: 2; stroke-dasharray: 4 3; }
@@ -132,14 +131,19 @@ class AquariumLightCard extends HTMLElement {
     super();
     this.attachShadow({ mode: "open" });
     this._state = null;
-    this._draft = null; // { program, settings } : tout ce qui attend « Enregistrer »
+    // tout ce qui attend « Enregistrer » : { name (programme d'origine), program, settings, base (réglages au départ) }
+    this._draft = null;
     this._samples = null;
     this._role = null;
     this._sel = null; // heure du moment choisi
     this._form = null; // "create" | "rename" | "delete"
-    this._error = null;
+    this._error = null; // courbe refusée par l'aperçu : bloque « Enregistrer »
     this._errorParams = {};
+    this._notice = null; // simple message (action refusée, erreur réseau) : ne bloque rien
+    this._noticeParams = {};
     this._info = null;
+    this._html = {}; // dernier contenu de chaque section : on ne reconstruit que ce qui change
+    this._binds = {}; // valeurs des champs, posées hors du HTML (la saisie en cours n'est jamais écrasée)
     this._width = 600;
     this._drag = null;
     this._lastPreview = 0;
@@ -167,6 +171,7 @@ class AquariumLightCard extends HTMLElement {
     this._draft = null;
     this._samples = null;
     this._error = null;
+    this._notice = null;
     this._role = null;
     this._sel = null;
     this._form = null;
@@ -220,7 +225,7 @@ class AquariumLightCard extends HTMLElement {
       }
       await this.refresh();
     } catch (e) {
-      this._setError(e?.code || "not_loaded");
+      this._setNotice(e?.code || "not_loaded");
       this._render();
     }
   }
@@ -234,12 +239,10 @@ class AquariumLightCard extends HTMLElement {
     try {
       const state = await this._hass.callWS({ type: "aquarium_light/get", entry_id: this._entryId });
       this._state = state;
-      if (this._draft === null) {
-        this._samples = state.samples;
-        if (this._error === "not_loaded") this._error = null;
-      }
+      if (this._draft === null) this._samples = state.samples;
+      if (this._notice === "not_loaded") this._notice = null;
     } catch (e) {
-      if (this._draft === null) this._setError(e?.code || "not_loaded");
+      this._setNotice(e?.code || "not_loaded");
     }
     this._render();
   }
@@ -262,7 +265,9 @@ class AquariumLightCard extends HTMLElement {
   }
 
   get _dirty() {
-    return !!this._draft && (!same(this._draft.program, this._activeProgram) || !same(this._draft.settings, this._savedSettings));
+    const d = this._draft;
+    if (!d) return false;
+    return !same(d.program, this._state?.programs?.[d.name] || {}) || SETTINGS.some((k) => d.settings[k] !== d.base[k]);
   }
 
   /** Couleurs réglables : celles des lampes (hors lune), sinon celles du programme. */
@@ -283,17 +288,27 @@ class AquariumLightCard extends HTMLElement {
     this._info = null;
   }
 
+  _setNotice(code, params = {}) {
+    this._notice = code;
+    this._noticeParams = params;
+    this._info = null;
+  }
+
   _edit(change) {
     if (!this._canEdit || !this._state) return false;
-    if (!this._draft) this._draft = { program: clone(this._activeProgram), settings: { ...this._savedSettings } };
+    if (!this._draft) {
+      const saved = this._savedSettings;
+      this._draft = { name: this._state.active_program, program: clone(this._activeProgram), settings: { ...saved }, base: { ...saved } };
+    }
     change(this._draft);
     this._info = null;
+    this._notice = null;
     return true;
   }
 
   _editCurve(result, { preview = true } = {}) {
     if (result.error) {
-      this._setError(result.error, { time: result.time });
+      this._setNotice(result.error, { time: result.time });
       this._render();
       return undefined;
     }
@@ -355,7 +370,7 @@ class AquariumLightCard extends HTMLElement {
         this._sel = null;
         return this._editCurve({ curve: removeMoment(curve, data.time) });
       case "add":
-        return this._editCurve(addMoment(curve));
+        return this._editCurve(addMoment(curve, this._sel));
       case "create-curve": {
         const source = Object.entries(this._program).find(([r, c]) => r !== MOON && c.mode === "points");
         const base = source ? clone(source[1]) : { mode: "points", interpolation: "smooth", points: { "10:00": 0, "11:00": 50, "19:00": 50, "20:00": 0 } };
@@ -407,7 +422,7 @@ class AquariumLightCard extends HTMLElement {
         return this._service("stop_maintenance");
       case "program":
         if (this._dirty) {
-          this._setError("save_first");
+          this._setNotice("save_first");
           return this._render();
         }
         this._draft = null;
@@ -417,22 +432,28 @@ class AquariumLightCard extends HTMLElement {
         return this._ws({ type: "aquarium_light/lamp_program", lamp_id: data.lamp, program: data.value || null });
       case "form":
         if (this._dirty) {
-          this._setError("save_first");
+          this._setNotice("save_first");
           return this._render();
         }
         this._form = data.form;
-        this._error = null;
+        this._formInit = true;
+        this._notice = null;
         return this._render();
       case "form-cancel":
         this._form = null;
         return this._render();
       case "form-ok":
+        if (this._dirty) {
+          this._setNotice("save_first");
+          return this._render();
+        }
         return this._submitForm(data);
       case "save":
         return this._save();
       case "cancel":
         this._draft = null;
         this._error = null;
+        this._notice = null;
         this._sel = null;
         this._samples = this._state?.samples || this._samples;
         this._render();
@@ -459,12 +480,13 @@ class AquariumLightCard extends HTMLElement {
   async _ws(msg, { reload = false } = {}) {
     try {
       const result = await this._hass.callWS({ entry_id: this._entryId, ...msg });
-      this._error = null;
+      this._notice = null;
       if (reload) await this._waitLoaded();
       else await this.refresh();
       return result || {};
     } catch (e) {
-      this._setError(e?.code || "unknown", { code: e?.code });
+      this._setNotice(e?.code || "unknown", { code: e?.code });
+      if (e?.code === "unknown_program" || e?.code === "unknown_lamp") await this.refresh();
       this._render();
       return null;
     }
@@ -473,9 +495,9 @@ class AquariumLightCard extends HTMLElement {
   async _service(service, data = {}) {
     try {
       await this._hass.callService("aquarium_light", service, { aquarium: this._entryId, ...data });
-      this._error = null;
+      this._notice = null;
     } catch (e) {
-      this._setError(e?.code || "unknown", { code: e?.message });
+      this._setNotice("unknown", { code: e?.message || e?.code });
     }
     this._render();
     setTimeout(() => this.refresh(), 400);
@@ -502,18 +524,26 @@ class AquariumLightCard extends HTMLElement {
     this._saving = true;
     this._render();
     const draft = this._draft;
-    const saved = this._savedSettings;
-    const changed = Object.fromEntries(SETTINGS.filter((k) => draft.settings[k] !== saved[k]).map((k) => [k, draft.settings[k]]));
-    const programChanged = !same(draft.program, this._activeProgram);
+    // seulement ce que l'utilisateur a changé : un réglage modifié ailleurs entre-temps est gardé
+    const changed = Object.fromEntries(SETTINGS.filter((k) => draft.settings[k] !== draft.base[k]).map((k) => [k, draft.settings[k]]));
+    const saved = this._state.programs[draft.name];
+    if (!saved) {
+      this._saving = false;
+      this._setNotice("unknown_program");
+      this._render();
+      return;
+    }
+    const programChanged = !same(draft.program, saved);
     try {
       if (Object.keys(changed).length) {
         await this._hass.callWS({ type: "aquarium_light/settings", entry_id: this._entryId, ...changed });
       }
       if (programChanged) {
-        await this._hass.callWS({ type: "aquarium_light/save", entry_id: this._entryId, name: this._state.active_program, program: draft.program });
+        // toujours dans le programme d'où vient la modification
+        await this._hass.callWS({ type: "aquarium_light/save", entry_id: this._entryId, name: draft.name, program: draft.program });
       }
       // l'état affiché devient celui enregistré, sans attendre le rechargement
-      this._state = { ...this._state, ...changed, programs: { ...this._state.programs, [this._state.active_program]: draft.program } };
+      this._state = { ...this._state, ...changed, programs: { ...this._state.programs, [draft.name]: draft.program } };
       this._draft = null;
       this._error = null;
       this._info = "saved";
@@ -522,7 +552,7 @@ class AquariumLightCard extends HTMLElement {
       await this._waitLoaded();
     } catch (e) {
       this._saving = false;
-      this._setError(e?.code || "unknown", { code: e?.code });
+      this._setNotice(e?.code || "unknown", { code: e?.code });
       this._render();
     }
   }
@@ -545,6 +575,7 @@ class AquariumLightCard extends HTMLElement {
         <div class="bar" hidden></div>
       </ha-card>`;
     const root = this.shadowRoot;
+    this._html = {};
     this._chart = root.querySelector(".chart");
     this._svg = root.querySelector("svg");
     const card = root.querySelector("ha-card");
@@ -559,8 +590,15 @@ class AquariumLightCard extends HTMLElement {
     });
     card.addEventListener("change", (e) => {
       const el = e.target.closest("[data-action]");
-      if (!el || !("value" in el)) return;
+      if (!el || !("value" in el) || el.type === "time") return;
       this._act(el.dataset.action, { ...el.dataset, value: el.value });
+    });
+    // l'heure se valide en quittant le champ (ou Entrée) : taper « 17 » puis « 30 » ne coupe pas la saisie
+    card.addEventListener("focusout", (e) => {
+      const el = e.target;
+      if (el.matches?.("input[type=time][data-action]") && el.value && el.value !== el.dataset.time) {
+        this._act("time", { ...el.dataset, value: el.value });
+      }
     });
     card.addEventListener("input", (e) => {
       if (e.target.matches("input[type=range]")) {
@@ -570,6 +608,7 @@ class AquariumLightCard extends HTMLElement {
     });
     card.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && e.target.matches("input.formname")) this._act("form-ok", { name: e.target.value });
+      else if (e.key === "Enter" && e.target.matches("input[type=time]")) e.target.blur();
     });
     this._svg.addEventListener("pointerdown", (e) => this._onDown(e));
     this._svg.addEventListener("pointermove", (e) => this._onMove(e));
@@ -579,11 +618,35 @@ class AquariumLightCard extends HTMLElement {
     this._built = true;
   }
 
+  /** Remplace une section seulement si son contenu change (les boutons et la saisie restent en place). */
   _section(name, html) {
     const el = this.shadowRoot.querySelector(`.${name}`);
-    if (el) {
+    if (!el) return;
+    if (this._html[name] !== html) {
       el.innerHTML = html;
-      el.hidden = !html;
+      this._html[name] = html;
+    }
+    el.hidden = !html;
+  }
+
+  /** Pose les valeurs des champs, sauf celui où l'on est en train d'écrire. */
+  _syncInputs() {
+    const root = this.shadowRoot;
+    if (!root.querySelectorAll) return;
+    const active = root.activeElement;
+    for (const el of root.querySelectorAll("[data-key]")) {
+      const v = this._binds[el.dataset.key];
+      if (v === undefined) continue;
+      if (el.tagName === "OUTPUT") el.textContent = `${v} %`;
+      else if (el !== active && el.value !== String(v)) el.value = String(v);
+    }
+    if (this._formInit) {
+      this._formInit = false;
+      const input = root.querySelector("input.formname");
+      if (input) {
+        input.value = this._form === "rename" ? this._state?.active_program || "" : "";
+        input.focus?.();
+      }
     }
   }
 
@@ -592,7 +655,7 @@ class AquariumLightCard extends HTMLElement {
     const t = this._t;
     const st = this._state;
     if (!st) {
-      const msg = this._empty ? t.noAquarium : this._error ? this._errorText() : t.loading;
+      const msg = this._empty ? t.noAquarium : this._notice ? this._noticeText() : t.loading;
       this._section("head", `<div class="title">Aquarium Light</div><div class="help">${esc(msg)}</div>`);
       for (const s of ["prog", "curvehead", "moments", "night", "power", "lamps", "clean"]) this._section(s, "");
       return;
@@ -614,8 +677,7 @@ class AquariumLightCard extends HTMLElement {
     const programs = Object.keys(st.programs);
     let form = "";
     if (this._form === "create" || this._form === "rename") {
-      form = `<div class="row"><input class="formname grow" placeholder="${esc(this._form === "create" ? t.newName : t.renameTo)}"
-        value="${this._form === "rename" ? esc(st.active_program) : ""}">
+      form = `<div class="row"><input class="formname grow" placeholder="${esc(this._form === "create" ? t.newName : t.renameTo)}">
         <button class="primary" data-action="form-ok">${esc(this._form === "create" ? t.create : t.ok)}</button>
         <button data-action="form-cancel">${esc(t.cancel)}</button></div>`;
     } else if (this._form === "delete") {
@@ -651,13 +713,13 @@ class AquariumLightCard extends HTMLElement {
       <div class="help">${esc(t.moonHelp(st.moon?.illumination ?? 0))}</div>
       <div class="row"><span class="grow">${esc(t.moon)}</span>${this._yesNo("moon", !!moon, dis)}</div>
       ${moon ? `<div class="row"><span class="grow">${esc(t.moonMax)}</span>
-        <input class="small" type="number" min="0" max="100" step="1" inputmode="numeric" data-action="moon-level" value="${esc(moon.level)}" ${dis}> %</div>` : ""}`
+        <input class="small" type="number" min="0" max="100" step="1" inputmode="numeric" data-action="moon-level" data-key="moon-level" ${dis}> %</div>` : ""}`
       : `<div class="help">${esc(t.noMoon)}</div>`}`);
 
     // puissance générale
     this._section("power", `<h3>${esc(t.general)}</h3><div class="help">${esc(t.generalHelp)}</div>
-      <div class="row"><input type="range" min="0" max="100" step="5" data-action="power" value="${esc(s.max_intensity)}" ${dis}>
-        <output>${esc(s.max_intensity)} %</output></div>`);
+      <div class="row"><input type="range" min="0" max="100" step="5" data-action="power" data-key="power" ${dis}>
+        <output data-key="power-text"></output></div>`);
 
     // lampes (seulement s'il y en a plusieurs)
     const lamps = st.lamps || [];
@@ -674,32 +736,39 @@ class AquariumLightCard extends HTMLElement {
     const untilText = active ? (until ? t.until(formatHM(until.getHours() * 60 + until.getMinutes())) : t.untilStop) : "";
     this._section("clean", `<h3>🧽 ${esc(t.clean)}</h3><div class="help">${esc(t.cleanHelp)}</div>
       <div class="row">${esc(t.cleanAt)}
-        <input class="small" type="number" min="1" max="100" inputmode="numeric" data-action="clean-level" value="${esc(s.maintenance_level)}" ${dis}> %
+        <input class="small" type="number" min="1" max="100" inputmode="numeric" data-action="clean-level" data-key="clean-level" ${dis}> %
         ${esc(t.during)}
-        <input class="small" type="number" min="0" max="1440" inputmode="numeric" data-action="clean-duration" value="${esc(s.maintenance_duration)}" ${dis}> ${esc(t.minutes)}
+        <input class="small" type="number" min="0" max="1440" inputmode="numeric" data-action="clean-duration" data-key="clean-duration" ${dis}> ${esc(t.minutes)}
         <span class="grow"></span>
         ${active ? `<button class="on" data-action="clean-stop" ${dis}>${esc(t.stop)}</button>`
           : `<button class="primary" data-action="clean-start" ${dis}>${esc(t.start)}</button>`}
       </div>${untilText ? `<div class="info">${esc(untilText)}</div>` : ""}`);
 
+    // valeurs des champs (hors HTML)
+    Object.assign(this._binds, {
+      "moon-level": moon?.level,
+      power: s.max_intensity,
+      "power-text": s.max_intensity,
+      "clean-level": s.maintenance_level,
+      "clean-duration": s.maintenance_duration,
+    });
+
     // barre d'enregistrement
-    const bar = this.shadowRoot.querySelector(".bar");
-    if (!bar) return;
     const message = this._error ? `<div class="err grow">${esc(this._errorText())}</div>`
-      : this._info === "saved" ? `<div class="info grow">${esc(t.saved)}</div>` : "";
-    if (this._dirty) {
-      bar.hidden = false;
-      bar.innerHTML = `${message}<span class="grow">${esc(t.unsaved)}</span>
+      : this._notice ? `<div class="err grow">${esc(this._noticeText())}</div>`
+        : this._info === "saved" ? `<div class="info grow">${esc(t.saved)}</div>` : "";
+    this._section("bar", this._dirty ? `${message}<span class="grow">${esc(t.unsaved)}</span>
         <button data-action="cancel">${esc(t.cancel)}</button>
-        <button class="primary" data-action="save" ${this._error || this._saving ? "disabled" : ""}>${esc(this._saving ? t.saving : t.save)}</button>`;
-    } else {
-      bar.hidden = !message;
-      bar.innerHTML = message;
-    }
+        <button class="primary" data-action="save" ${this._error || this._saving ? "disabled" : ""}>${esc(this._saving ? t.saving : t.save)}</button>`
+      : message);
+    this._syncInputs();
+  }
+
+  _noticeText() {
+    return errorText(this._notice, this._hass?.language, { ...this._noticeParams, code: this._noticeParams.code || this._notice });
   }
 
   _errorText() {
-    if (this._error === "save_first") return this._t.saveFirst;
     return errorText(this._error, this._hass?.language, { ...this._errorParams, code: this._errorParams.code || this._error });
   }
 
@@ -711,36 +780,46 @@ class AquariumLightCard extends HTMLElement {
   }
 
   _renderMoments() {
+    this._section("moments", this._momentsHtml());
+  }
+
+  /** Liste des moments. Heures et puissances n'y figurent pas : elles sont posées par _syncInputs. */
+  _momentsHtml() {
     const t = this._t;
     const role = this._currentRole;
     const curve = role && this._program[role];
-    if (!role) return this._section("moments", "");
+    if (!role) return "";
     if (!curve) {
-      return this._section("moments", `<div class="help">${esc(t.noCurve)}</div>
-        ${this._canEdit ? `<button class="primary" data-action="create-curve">${esc(t.createCurve)}</button>` : ""}`);
+      return `<div class="help">${esc(t.noCurve)}</div>
+        ${this._canEdit ? `<button class="primary" data-action="create-curve">${esc(t.createCurve)}</button>` : ""}`;
     }
-    if (curve.mode !== "points") return this._section("moments", "");
+    if (curve.mode !== "points") return "";
     const dis = this._canEdit ? "" : "disabled";
     const color = roleColor(role);
-    const rows = moments(curve).map((m, i) => `
+    const list = moments(curve);
+    for (const m of list) {
+      this._binds[`t:${m.time}`] = m.time;
+      this._binds[`v:${m.time}`] = m.value;
+    }
+    const rows = list.map((m, i) => `
       <div class="moment ${m.time === this._sel ? "sel" : ""}">
         <span class="badge" style="background:${color}" data-action="select" data-time="${m.time}">${i + 1}</span>
         <span class="stepper">
           <button data-action="step" data-time="${m.time}" data-field="time" data-dir="-1" ${dis} aria-label="−5 min">−</button>
-          <input type="time" step="300" data-action="time" data-time="${m.time}" value="${m.time}" ${dis}>
+          <input type="time" data-action="time" data-time="${m.time}" data-key="t:${m.time}" ${dis}>
           <button data-action="step" data-time="${m.time}" data-field="time" data-dir="1" ${dis} aria-label="+5 min">+</button>
         </span>
         <span class="stepper">
           <button data-action="step" data-time="${m.time}" data-field="value" data-dir="-1" ${dis} aria-label="−5 %">−</button>
-          <input type="number" min="0" max="100" inputmode="decimal" data-action="value" data-time="${m.time}" value="${m.value}" ${dis}>
+          <input type="number" min="0" max="100" step="any" inputmode="decimal" data-action="value" data-time="${m.time}" data-key="v:${m.time}" ${dis}>
           <button data-action="step" data-time="${m.time}" data-field="value" data-dir="1" ${dis} aria-label="+5 %">+</button>
         </span>
         ${this._canEdit ? `<button class="danger" data-action="remove" data-time="${m.time}" title="${esc(t.removeMoment)}" aria-label="${esc(t.removeMoment)}">🗑</button>` : "<span></span>"}
       </div>`).join("");
-    return this._section("moments", `
+    return `
       <div class="colhead"><span>n°</span><span>${esc(t.hour)}</span><span>${esc(t.power)} (%)</span><span></span></div>
       ${rows}
-      ${this._canEdit ? `<div class="row"><button data-action="add">${esc(t.addMoment)}</button></div>` : ""}`);
+      ${this._canEdit ? `<div class="row"><button data-action="add">${esc(t.addMoment)}</button></div>` : ""}`;
   }
 
   _drawChart() {
@@ -751,6 +830,9 @@ class AquariumLightCard extends HTMLElement {
     svg.setAttribute("height", HEIGHT);
     // pas de bandes vides : un pixel à l'écran = une unité du viewBox, le pointage reste exact
     svg.setAttribute("preserveAspectRatio", "none");
+    const editCurve = this._program[this._currentRole];
+    // au doigt : glisser un rond vers le haut ou le bas ne fait pas défiler la page
+    svg.classList.toggle("editing", this._canEdit && editCurve?.mode === "points");
     const parts = [];
     for (let m = 0; m <= DAY; m += 180) {
       const x = toX(m, W);
@@ -847,6 +929,7 @@ class AquariumLightCard extends HTMLElement {
     this._error = null;
     this._drawChart();
     this._renderMoments();
+    this._syncInputs();
     this._preview();
   }
 
