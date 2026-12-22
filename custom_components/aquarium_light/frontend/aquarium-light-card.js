@@ -1,78 +1,130 @@
-// Carte Lovelace « Aquarium Light » : courbes de la journée et réglage par glissement.
-// Livrée et enregistrée par l'intégration aquarium_light. Aucune dépendance.
+// Carte Lovelace « Aquarium Light » : toute la lumière de l'aquarium sur une page.
+// La courbe de la journée est une liste de « moments » (heure → %), réglables
+// avec des boutons − / + ou au doigt sur le graphe. Livrée par l'intégration.
 
 // card-logic.js est chargé avec le même ?v= que la carte : un navigateur ne
 // garde jamais une ancienne logique en cache face à une nouvelle carte.
 export const LOGIC_URL = new URL(`./card-logic.js${new URL(import.meta.url).search}`, import.meta.url).href;
 const {
-  DAY, toX, toY, toMinute, toValue, snapMinute, snapValue, formatHM,
-  handlesFor, applyDrag, addPoint, removePoint, roleColor, errorText,
+  DAY, toX, toY, toMinute, toValue, formatHM, roleColor, errorText,
+  moments, setMoment, stepMoment, addMoment, removeMoment, dragMoment, newMoon,
 } = await import(LOGIC_URL);
 
-const HEIGHT = 220;
-const PAD = 16;
-const HIT = 16; // rayon de prise d'une poignée, en px (zone de 32 px)
+const HEIGHT = 210;
+const PAD = 26; // marge haute et basse : les ronds ne cachent pas les heures
+const HIT = 18; // rayon de prise d'un rond, en px
 const PREVIEW_MS = 150;
-const LONG_PRESS_MS = 500;
+const MOON = "moon";
 
 const TEXT = {
   fr: {
-    phase: { night: "Nuit", sunrise: "Lever", day: "Jour", siesta: "Sieste", sunset: "Coucher", maintenance: "Maintenance", off: "Cycle arrêté" },
-    roles: { white: "Blanc", blue: "Bleu", actinic: "Actinique", red: "Rouge", green: "Vert", uv: "UV", moon: "Lune" },
-    maintenance: "Maintenance", save: "Enregistrer", cancel: "Annuler", saving: "Enregistrement…",
-    hint: "Touchez une couleur pour modifier sa courbe.",
-    sunrise: "Lever", sunset: "Coucher", ramp: "Transition", max: "Max", siesta: "Sieste",
-    points: (n) => `${n} point(s) — touchez le graphe pour en ajouter, appui long ou double-clic pour en supprimer.`,
-    moon: (l) => `Lune : ${l} % à la pleine lune.`,
-    noAquarium: "Aucun aquarium trouvé. Ajoutez l'intégration Aquarium Light Controller.",
-    aquarium: "Aquarium",
+    phase: { night: "nuit", sunrise: "lever en cours", day: "jour", siesta: "pause de midi", sunset: "coucher en cours", maintenance: "nettoyage", off: "allumage automatique arrêté" },
+    roles: { white: "Blanc", blue: "Bleu", actinic: "Bleu profond", red: "Rouge", green: "Vert", uv: "UV", moon: "Lune" },
+    now: "Maintenant", yes: "oui", no: "non",
+    auto: "Allumage automatique", autoHelp: "Non : la lampe ne suit plus la courbe.",
+    program: "Programme", newP: "Nouveau", rename: "Renommer", del: "Supprimer",
+    newName: "Nom du nouveau programme", renameTo: "Nouveau nom", delAsk: (n) => `Supprimer le programme « ${n} » ?`,
+    create: "Créer", ok: "Valider", cancel: "Annuler", confirmDel: "Oui, supprimer",
+    saveFirst: "Enregistrez ou annulez vos changements avant de changer de programme.",
+    curve: "Courbe de la journée", curveHelp: "Chaque moment donne une heure et une puissance. La lumière passe en douceur d'un moment au suivant. Touchez un rond ou une ligne pour le choisir.",
+    hour: "Heure", power: "Puissance", addMoment: "+ Ajouter un moment", removeMoment: "Supprimer ce moment",
+    noCurve: "Pas encore de courbe pour cette couleur : elle reste éteinte.", createCurve: "Créer sa courbe",
+    night: "La nuit", moon: "Lumière de lune", moonMax: "maximum à la pleine lune",
+    moonHelp: (i) => `Une faible lumière la nuit, qui suit la lune (ce soir : ${i} % éclairée).`,
+    noMoon: "Pour une lumière de lune, une lampe doit avoir un canal réglé sur « Lune » (Paramètres → Appareils et services → Aquarium Light → la lampe → Reconfigurer).",
+    general: "Puissance générale", generalHelp: "Réduit toute la courbe d'un coup, sans la modifier.",
+    lamps: "Lampes", follows: "suit", followAquarium: "le programme de l'aquarium",
+    clean: "Nettoyage", cleanHelp: "Lumière fixe pendant que vous nettoyez, puis le programme reprend tout seul.",
+    cleanAt: "Lumière à", during: "pendant", minutes: "min", start: "Allumer", stop: "Arrêter",
+    until: (t) => `Nettoyage en cours jusqu'à ${t}.`, untilStop: "Nettoyage en cours jusqu'à ce que vous l'arrêtiez.",
+    unsaved: "Modifications non enregistrées", save: "Enregistrer", saving: "Enregistrement…", saved: "Enregistré.",
+    readOnly: "Seul un administrateur peut modifier les réglages.",
+    noAquarium: "Aucun aquarium trouvé. Ajoutez d'abord l'intégration Aquarium Light Controller.",
+    loading: "Chargement…", aquarium: "Aquarium",
   },
   en: {
-    phase: { night: "Night", sunrise: "Sunrise", day: "Day", siesta: "Siesta", sunset: "Sunset", maintenance: "Maintenance", off: "Cycle stopped" },
-    roles: { white: "White", blue: "Blue", actinic: "Actinic", red: "Red", green: "Green", uv: "UV", moon: "Moon" },
-    maintenance: "Maintenance", save: "Save", cancel: "Cancel", saving: "Saving…",
-    hint: "Tap a colour to edit its curve.",
-    sunrise: "Sunrise", sunset: "Sunset", ramp: "Transition", max: "Max", siesta: "Siesta",
-    points: (n) => `${n} point(s) — tap the chart to add one, long press or double-click to remove.`,
-    moon: (l) => `Moon: ${l} % at full moon.`,
-    noAquarium: "No aquarium found. Add the Aquarium Light Controller integration.",
-    aquarium: "Aquarium",
+    phase: { night: "night", sunrise: "sunrise", day: "day", siesta: "midday break", sunset: "sunset", maintenance: "cleaning", off: "automatic switch-on stopped" },
+    roles: { white: "White", blue: "Blue", actinic: "Deep blue", red: "Red", green: "Green", uv: "UV", moon: "Moon" },
+    now: "Now", yes: "yes", no: "no",
+    auto: "Automatic switch-on", autoHelp: "No: the lamp no longer follows the curve.",
+    program: "Program", newP: "New", rename: "Rename", del: "Delete",
+    newName: "Name of the new program", renameTo: "New name", delAsk: (n) => `Delete the program “${n}”?`,
+    create: "Create", ok: "OK", cancel: "Cancel", confirmDel: "Yes, delete",
+    saveFirst: "Save or cancel your changes before switching program.",
+    curve: "Light over the day", curveHelp: "Each moment gives a time and a power. The light moves gently from one moment to the next. Tap a dot or a line to pick it.",
+    hour: "Time", power: "Power", addMoment: "+ Add a moment", removeMoment: "Delete this moment",
+    noCurve: "No curve for this colour yet: it stays off.", createCurve: "Create its curve",
+    night: "At night", moon: "Moonlight", moonMax: "maximum at full moon",
+    moonHelp: (i) => `A faint light at night that follows the moon (tonight: ${i} % lit).`,
+    noMoon: "For moonlight, a lamp needs a channel set to “Moon” (Settings → Devices & services → Aquarium Light → the lamp → Reconfigure).",
+    general: "Overall power", generalHelp: "Lowers the whole curve at once without changing it.",
+    lamps: "Lamps", follows: "follows", followAquarium: "the aquarium's program",
+    clean: "Cleaning", cleanHelp: "Fixed light while you clean, then the program resumes by itself.",
+    cleanAt: "Light at", during: "for", minutes: "min", start: "Switch on", stop: "Stop",
+    until: (t) => `Cleaning until ${t}.`, untilStop: "Cleaning until you stop it.",
+    unsaved: "Unsaved changes", save: "Save", saving: "Saving…", saved: "Saved.",
+    readOnly: "Only an administrator can change the settings.",
+    noAquarium: "No aquarium found. First add the Aquarium Light Controller integration.",
+    loading: "Loading…", aquarium: "Aquarium",
   },
 };
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const clone = (o) => JSON.parse(JSON.stringify(o));
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const SETTINGS = ["auto_enabled", "max_intensity", "maintenance_level", "maintenance_duration"];
+const num = (v, lo, hi) => {
+  const n = Math.round(Number(String(v).replace(",", ".")));
+  return String(v).trim() !== "" && Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : null;
+};
 
 const STYLE = `
   :host { display: block; }
-  ha-card { padding: 12px 12px 8px; color: var(--primary-text-color); }
-  .head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
-  .title { font-size: 1.2em; font-weight: 500; flex: 1 1 auto; }
-  .badge { font-size: .9em; color: var(--secondary-text-color); }
-  select, button { font: inherit; color: inherit; background: var(--card-background-color, #fff);
-    border: 1px solid var(--divider-color, #ccc); border-radius: 8px; padding: 6px 10px; min-height: 36px; }
+  ha-card { padding: 14px; color: var(--primary-text-color); }
+  section { border-top: 1px solid var(--divider-color, #ddd); padding: 12px 0 4px; }
+  section:first-of-type { border-top: none; padding-top: 0; }
+  h3 { margin: 0 0 6px; font-size: 1.05em; font-weight: 600; }
+  .help { color: var(--secondary-text-color); font-size: .9em; margin: 2px 0 8px; }
+  .title { font-size: 1.3em; font-weight: 600; }
+  .now { font-size: 1.05em; margin: 4px 0 8px; }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0; }
+  .grow { flex: 1 1 auto; }
+  select, button, input { font: inherit; color: inherit; background: var(--card-background-color, #fff);
+    border: 1px solid var(--divider-color, #ccc); border-radius: 10px; padding: 6px 10px; min-height: 40px; box-sizing: border-box; }
   button { cursor: pointer; }
-  button.on { background: var(--primary-color); color: var(--text-primary-color, #fff); border-color: var(--primary-color); }
-  button.primary { background: var(--primary-color); color: var(--text-primary-color, #fff); border-color: var(--primary-color); }
-  button:disabled { opacity: .5; cursor: default; }
-  .chart { position: relative; }
-  svg { display: block; width: 100%; user-select: none; -webkit-user-select: none; }
-  svg.editing { touch-action: none; }
+  button.primary, button.on { background: var(--primary-color); color: var(--text-primary-color, #fff); border-color: var(--primary-color); }
+  button.danger { color: var(--error-color, #db4437); }
+  button:disabled, select:disabled { opacity: .5; cursor: default; }
+  .seg { display: inline-flex; }
+  .seg button { border-radius: 0; min-width: 56px; }
+  .seg button:first-child { border-radius: 10px 0 0 10px; }
+  .seg button:last-child { border-radius: 0 10px 10px 0; border-left: none; }
+  .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; }
+  .tab { display: inline-flex; align-items: center; gap: 6px; border-radius: 20px; }
+  .tab.sel { border: 2px solid var(--primary-text-color); font-weight: 600; }
+  .dot { width: 12px; height: 12px; border-radius: 50%; display: inline-block; }
+  svg { display: block; width: 100%; user-select: none; -webkit-user-select: none; touch-action: pan-y; }
   .grid { stroke: var(--divider-color, #ddd); stroke-width: 1; }
   .label { fill: var(--secondary-text-color); font-size: 11px; }
-  .now { stroke: var(--primary-color); stroke-width: 2; stroke-dasharray: 4 3; }
-  .tip { position: absolute; top: 4px; right: 4px; padding: 2px 8px; border-radius: 6px; font-size: .85em;
-    background: var(--primary-color); color: var(--text-primary-color, #fff); display: none; }
-  .legend { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 4px; }
-  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 16px; cursor: pointer;
-    border: 2px solid transparent; background: var(--secondary-background-color, #f3f3f3); min-height: 32px; }
-  .chip.sel { border-color: var(--primary-text-color); }
-  .chip.dim { opacity: .45; }
-  .dot { width: 12px; height: 12px; border-radius: 50%; }
-  .info { font-size: .9em; color: var(--secondary-text-color); min-height: 1.4em; }
-  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
-  .bar .err { color: var(--error-color, #db4437); flex: 1 1 100%; font-size: .9em; }
-  .bar .spacer { flex: 1 1 auto; }
+  .nowline { stroke: var(--primary-color); stroke-width: 2; stroke-dasharray: 4 3; }
+  .num { font-size: 11px; font-weight: 700; fill: #fff; pointer-events: none; }
+  .moment { display: grid; grid-template-columns: 30px 1fr 1fr 44px; gap: 6px; align-items: center;
+    padding: 4px; border-radius: 10px; margin: 2px 0; }
+  .moment.sel { background: var(--secondary-background-color, #f2f2f2); outline: 2px solid var(--primary-color); }
+  .badge { width: 26px; height: 26px; border-radius: 50%; color: #fff; display: flex; align-items: center;
+    justify-content: center; font-weight: 700; font-size: .85em; cursor: pointer; }
+  .stepper { display: flex; align-items: center; gap: 4px; }
+  .stepper button { min-width: 40px; padding: 4px; }
+  .stepper input { width: 100%; min-width: 0; text-align: center; padding: 4px; }
+  .colhead { display: grid; grid-template-columns: 30px 1fr 1fr 44px; gap: 6px; color: var(--secondary-text-color); font-size: .85em; }
+  input[type=range] { flex: 1 1 160px; padding: 0; border: none; background: none; }
+  input.small { width: 76px; text-align: center; }
+  .err { color: var(--error-color, #db4437); font-size: .95em; margin: 6px 0; }
+  .info { color: var(--primary-color); font-size: .95em; margin: 6px 0; }
+  .bar { position: sticky; bottom: 0; background: var(--card-background-color, #fff); border-top: 2px solid var(--primary-color);
+    padding: 10px 0 2px; margin-top: 8px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  [hidden] { display: none !important; }
+  .readonly { color: var(--secondary-text-color); font-style: italic; margin: 4px 0 8px; }
 `;
 
 class AquariumLightCard extends HTMLElement {
@@ -80,10 +132,14 @@ class AquariumLightCard extends HTMLElement {
     super();
     this.attachShadow({ mode: "open" });
     this._state = null;
-    this._draft = null;
+    this._draft = null; // { program, settings } : tout ce qui attend « Enregistrer »
     this._samples = null;
-    this._selectedRole = null;
+    this._role = null;
+    this._sel = null; // heure du moment choisi
+    this._form = null; // "create" | "rename" | "delete"
     this._error = null;
+    this._errorParams = {};
+    this._info = null;
     this._width = 600;
     this._drag = null;
     this._lastPreview = 0;
@@ -111,12 +167,14 @@ class AquariumLightCard extends HTMLElement {
     this._draft = null;
     this._samples = null;
     this._error = null;
-    this._selectedRole = null;
+    this._role = null;
+    this._sel = null;
+    this._form = null;
     if (previous && this._hass) this._init();
   }
 
   getCardSize() {
-    return 6;
+    return 12;
   }
 
   set hass(hass) {
@@ -130,18 +188,22 @@ class AquariumLightCard extends HTMLElement {
     return TEXT[lang] || TEXT.en;
   }
 
+  get _canEdit() {
+    return this._hass?.user?.is_admin !== false;
+  }
+
   connectedCallback() {
     if (!this._built) this._build();
     this._timer = setInterval(() => this._hass && this.refresh(), 60000);
-    // largeur réelle du cadre du graphe : le viewBox suit les pixels à l'écran
     this._ro = new ResizeObserver((entries) => {
       const width = Math.round(entries[0]?.contentRect?.width || 0);
       if (width > 100 && width !== this._width) {
         this._width = width;
-        this._render();
+        this._drawChart();
       }
     });
     this._ro.observe(this._chart);
+    if (this._hass && this._state) this.refresh();
   }
 
   disconnectedCallback() {
@@ -154,10 +216,11 @@ class AquariumLightCard extends HTMLElement {
       if (!this._entryId) {
         const r = await this._hass.callWS({ type: "aquarium_light/list" });
         this._entryId = r.aquariums[0]?.entry_id || null;
+        this._empty = !this._entryId;
       }
       await this.refresh();
     } catch (e) {
-      this._error = e?.code || "not_loaded";
+      this._setError(e?.code || "not_loaded");
       this._render();
     }
   }
@@ -173,31 +236,73 @@ class AquariumLightCard extends HTMLElement {
       this._state = state;
       if (this._draft === null) {
         this._samples = state.samples;
-        this._error = null;
-        if (this._selectedRole && !(this._selectedRole in (state.programs[state.active_program] || {}))) {
-          this._selectedRole = null;
-        }
+        if (this._error === "not_loaded") this._error = null;
       }
     } catch (e) {
-      this._error = e?.code || "not_loaded";
+      if (this._draft === null) this._setError(e?.code || "not_loaded");
     }
     this._render();
   }
 
-  get _program() {
-    if (this._draft) return this._draft.program;
+  get _activeProgram() {
     return this._state?.programs?.[this._state.active_program] || {};
   }
 
-  _ensureDraft() {
-    if (!this._draft && this._state) {
-      this._draft = { name: this._state.active_program, program: clone(this._program) };
-    }
+  get _program() {
+    return this._draft ? this._draft.program : this._activeProgram;
   }
 
-  _setCurve(role, curve) {
-    this._ensureDraft();
-    this._draft.program[role] = curve;
+  get _savedSettings() {
+    const s = this._state || {};
+    return Object.fromEntries(SETTINGS.map((k) => [k, s[k]]));
+  }
+
+  get _settings() {
+    return this._draft ? this._draft.settings : this._savedSettings;
+  }
+
+  get _dirty() {
+    return !!this._draft && (!same(this._draft.program, this._activeProgram) || !same(this._draft.settings, this._savedSettings));
+  }
+
+  /** Couleurs réglables : celles des lampes (hors lune), sinon celles du programme. */
+  get _roles() {
+    const inUse = (this._state?.roles_in_use || []).filter((r) => r !== MOON);
+    return inUse.length ? inUse : Object.keys(this._program).filter((r) => r !== MOON);
+  }
+
+  get _currentRole() {
+    const roles = this._roles;
+    if (!roles.includes(this._role)) this._role = roles[0] || null;
+    return this._role;
+  }
+
+  _setError(code, params = {}) {
+    this._error = code;
+    this._errorParams = params;
+    this._info = null;
+  }
+
+  _edit(change) {
+    if (!this._canEdit || !this._state) return false;
+    if (!this._draft) this._draft = { program: clone(this._activeProgram), settings: { ...this._savedSettings } };
+    change(this._draft);
+    this._info = null;
+    return true;
+  }
+
+  _editCurve(result, { preview = true } = {}) {
+    if (result.error) {
+      this._setError(result.error, { time: result.time });
+      this._render();
+      return undefined;
+    }
+    const role = this._currentRole;
+    if (!this._edit((d) => { d.program = { ...d.program, [role]: result.curve }; })) return undefined;
+    if (result.time !== undefined && result.time !== null) this._sel = result.time;
+    this._error = null;
+    this._render();
+    return preview ? this._preview() : undefined;
   }
 
   async _preview(force = false) {
@@ -217,188 +322,477 @@ class AquariumLightCard extends HTMLElement {
         this._error = null;
       }
     } catch (e) {
-      this._error = e?.code || "invalid_structure";
+      if (this._draft && this._draft.program === program) this._setError(e?.code || "invalid_structure");
     }
     this._render();
   }
 
-  async _save() {
-    if (!this._draft || this._error) return;
-    this._saving = true;
+  // ------------------------------------------------------------- actions
+  /** Toutes les actions de la carte passent par ici (boutons, champs, tests). */
+  async _act(action, data = {}) {
+    const editing = !["tab", "select", "form-cancel"].includes(action);
+    if (editing && !this._canEdit) return undefined;
+    const curve = this._program[this._currentRole];
+    switch (action) {
+      case "tab":
+        this._role = data.role;
+        this._sel = null;
+        return this._render();
+      case "select":
+        this._sel = data.time;
+        return this._render();
+      case "step":
+        return this._editCurve(stepMoment(curve, data.time, data.field, data.dir));
+      case "time":
+        return this._editCurve(setMoment(curve, data.time, { time: data.value }));
+      case "value": {
+        const v = num(data.value, 0, 100);
+        if (v === null) return this._editCurve({ error: "invalid_intensity" });
+        return this._editCurve(setMoment(curve, data.time, { value: v }));
+      }
+      case "remove":
+        if (Object.keys(curve.points).length <= 1) return this._editCurve({ error: "empty_profile" });
+        this._sel = null;
+        return this._editCurve({ curve: removeMoment(curve, data.time) });
+      case "add":
+        return this._editCurve(addMoment(curve));
+      case "create-curve": {
+        const source = Object.entries(this._program).find(([r, c]) => r !== MOON && c.mode === "points");
+        const base = source ? clone(source[1]) : { mode: "points", interpolation: "smooth", points: { "10:00": 0, "11:00": 50, "19:00": 50, "20:00": 0 } };
+        return this._editCurve({ curve: base });
+      }
+      case "moon":
+        this._edit((d) => {
+          const program = { ...d.program };
+          if (data.value) program[MOON] = program[MOON] || newMoon();
+          else delete program[MOON];
+          d.program = program;
+        });
+        this._render();
+        return this._preview(true);
+      case "moon-level": {
+        const v = num(data.value, 0, 100);
+        if (v === null) return this._editCurve({ error: "invalid_intensity" });
+        this._edit((d) => {
+          const moon = { ...(d.program[MOON] || newMoon()), level: v };
+          moon.min_level = Math.min(moon.min_level ?? 0, v);
+          d.program = { ...d.program, [MOON]: moon };
+        });
+        this._render();
+        return this._preview(true);
+      }
+      case "auto":
+        this._edit((d) => { d.settings.auto_enabled = !!data.value; });
+        return this._render();
+      case "power": {
+        const v = num(data.value, 0, 100);
+        if (v !== null) this._edit((d) => { d.settings.max_intensity = v; });
+        return this._render();
+      }
+      case "clean-level": {
+        const v = num(data.value, 1, 100);
+        if (v !== null) this._edit((d) => { d.settings.maintenance_level = v; });
+        return this._render();
+      }
+      case "clean-duration": {
+        const v = num(data.value, 0, 1440);
+        if (v !== null) this._edit((d) => { d.settings.maintenance_duration = v; });
+        return this._render();
+      }
+      case "clean-start": {
+        const s = this._settings;
+        return this._service("start_maintenance", { level: s.maintenance_level, duration_min: s.maintenance_duration });
+      }
+      case "clean-stop":
+        return this._service("stop_maintenance");
+      case "program":
+        if (this._dirty) {
+          this._setError("save_first");
+          return this._render();
+        }
+        this._draft = null;
+        this._sel = null;
+        return this._service("set_program", { program: data.value });
+      case "lamp-program":
+        return this._ws({ type: "aquarium_light/lamp_program", lamp_id: data.lamp, program: data.value || null });
+      case "form":
+        if (this._dirty) {
+          this._setError("save_first");
+          return this._render();
+        }
+        this._form = data.form;
+        this._error = null;
+        return this._render();
+      case "form-cancel":
+        this._form = null;
+        return this._render();
+      case "form-ok":
+        return this._submitForm(data);
+      case "save":
+        return this._save();
+      case "cancel":
+        this._draft = null;
+        this._error = null;
+        this._sel = null;
+        this._samples = this._state?.samples || this._samples;
+        this._render();
+        return this.refresh();
+      default:
+        return undefined;
+    }
+  }
+
+  async _submitForm({ name }) {
+    const current = this._state.active_program;
+    const kind = this._form;
+    const msg =
+      kind === "create" ? { type: "aquarium_light/program_create", name: name || "", copy_from: current }
+        : kind === "rename" ? { type: "aquarium_light/program_rename", old: current, new: name || "" }
+          : { type: "aquarium_light/program_delete", name: current };
+    const result = await this._ws(msg, { reload: true });
+    if (!result) return;
+    this._form = null;
+    if (kind === "create" && result.name) await this._service("set_program", { program: result.name });
     this._render();
+  }
+
+  async _ws(msg, { reload = false } = {}) {
     try {
-      await this._hass.callWS({ type: "aquarium_light/save", entry_id: this._entryId, name: this._draft.name, program: this._draft.program });
-      this._draft = null;
+      const result = await this._hass.callWS({ entry_id: this._entryId, ...msg });
       this._error = null;
-      setTimeout(() => this.refresh(), 1000);
+      if (reload) await this._waitLoaded();
+      else await this.refresh();
+      return result || {};
     } catch (e) {
-      this._error = e?.code || "invalid_structure";
+      this._setError(e?.code || "unknown", { code: e?.code });
+      this._render();
+      return null;
     }
-    this._saving = false;
-    this._render();
-  }
-
-  _cancel() {
-    this._draft = null;
-    this._error = null;
-    this.refresh();
   }
 
   async _service(service, data = {}) {
-    await this._hass.callService("aquarium_light", service, { aquarium: this._entryId, ...data });
-    setTimeout(() => this.refresh(), 500);
+    try {
+      await this._hass.callService("aquarium_light", service, { aquarium: this._entryId, ...data });
+      this._error = null;
+    } catch (e) {
+      this._setError(e?.code || "unknown", { code: e?.message });
+    }
+    this._render();
+    setTimeout(() => this.refresh(), 400);
+  }
+
+  /** Après un enregistrement, l'aquarium se recharge : on attend qu'il réponde. */
+  async _waitLoaded() {
+    for (let i = 0; i < 10; i++) {
+      await new Promise((r) => setTimeout(r, i ? 500 : 0));
+      try {
+        this._state = await this._hass.callWS({ type: "aquarium_light/get", entry_id: this._entryId });
+        if (!this._draft) this._samples = this._state.samples;
+        this._render();
+        return;
+      } catch (e) {
+        if (e?.code !== "not_loaded") break;
+      }
+    }
+    await this.refresh();
+  }
+
+  async _save() {
+    if (!this._dirty || this._error || this._saving) return;
+    this._saving = true;
+    this._render();
+    const draft = this._draft;
+    const saved = this._savedSettings;
+    const changed = Object.fromEntries(SETTINGS.filter((k) => draft.settings[k] !== saved[k]).map((k) => [k, draft.settings[k]]));
+    const programChanged = !same(draft.program, this._activeProgram);
+    try {
+      if (Object.keys(changed).length) {
+        await this._hass.callWS({ type: "aquarium_light/settings", entry_id: this._entryId, ...changed });
+      }
+      if (programChanged) {
+        await this._hass.callWS({ type: "aquarium_light/save", entry_id: this._entryId, name: this._state.active_program, program: draft.program });
+      }
+      // l'état affiché devient celui enregistré, sans attendre le rechargement
+      this._state = { ...this._state, ...changed, programs: { ...this._state.programs, [this._state.active_program]: draft.program } };
+      this._draft = null;
+      this._error = null;
+      this._info = "saved";
+      this._saving = false;
+      this._render();
+      await this._waitLoaded();
+    } catch (e) {
+      this._saving = false;
+      this._setError(e?.code || "unknown", { code: e?.code });
+      this._render();
+    }
   }
 
   // --------------------------------------------------------------- rendu
   _build() {
     this.shadowRoot.innerHTML = `<style>${STYLE}</style>
       <ha-card>
-        <div class="head"></div>
-        <div class="chart"><svg xmlns="http://www.w3.org/2000/svg"></svg><div class="tip"></div></div>
-        <div class="legend"></div>
-        <div class="info"></div>
-        <div class="bar"></div>
+        <section class="head"></section>
+        <section class="prog"></section>
+        <section class="curve">
+          <div class="curvehead"></div>
+          <div class="chart"><svg xmlns="http://www.w3.org/2000/svg"></svg></div>
+          <div class="moments"></div>
+        </section>
+        <section class="night"></section>
+        <section class="power"></section>
+        <section class="lamps"></section>
+        <section class="clean"></section>
+        <div class="bar" hidden></div>
       </ha-card>`;
     const root = this.shadowRoot;
     this._chart = root.querySelector(".chart");
     this._svg = root.querySelector("svg");
-    this._tip = root.querySelector(".tip");
-    root.querySelector(".head").addEventListener("change", (e) => {
-      if (e.target.matches("select.program")) this._service("set_program", { program: e.target.value });
+    const card = root.querySelector("ha-card");
+    card.addEventListener("click", (e) => {
+      const el = e.target.closest("[data-action]");
+      if (!el || el.tagName === "SELECT" || el.tagName === "INPUT") return;
+      const data = { ...el.dataset };
+      if (data.dir) data.dir = Number(data.dir);
+      if (data.value === "true" || data.value === "false") data.value = data.value === "true";
+      if (data.action === "form-ok") data.name = root.querySelector("input.formname")?.value;
+      this._act(data.action, data);
     });
-    root.querySelector(".head").addEventListener("click", (e) => {
-      if (e.target.closest("button.maint")) {
-        this._service(this._state?.maintenance?.active ? "stop_maintenance" : "start_maintenance");
+    card.addEventListener("change", (e) => {
+      const el = e.target.closest("[data-action]");
+      if (!el || !("value" in el)) return;
+      this._act(el.dataset.action, { ...el.dataset, value: el.value });
+    });
+    card.addEventListener("input", (e) => {
+      if (e.target.matches("input[type=range]")) {
+        const out = e.target.parentElement.querySelector("output");
+        if (out) out.textContent = `${e.target.value} %`;
       }
     });
-    root.querySelector(".legend").addEventListener("click", (e) => {
-      const chip = e.target.closest("[data-role]");
-      if (!chip) return;
-      this._selectedRole = this._selectedRole === chip.dataset.role ? null : chip.dataset.role;
-      this._render();
-    });
-    root.querySelector(".bar").addEventListener("click", (e) => {
-      if (e.target.closest("button.save")) this._save();
-      if (e.target.closest("button.cancel")) this._cancel();
+    card.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && e.target.matches("input.formname")) this._act("form-ok", { name: e.target.value });
     });
     this._svg.addEventListener("pointerdown", (e) => this._onDown(e));
     this._svg.addEventListener("pointermove", (e) => this._onMove(e));
     this._svg.addEventListener("pointerup", (e) => this._onUp(e));
     this._svg.addEventListener("pointercancel", (e) => this._onUp(e));
-    this._svg.addEventListener("dblclick", (e) => this._onDouble(e));
+    this._svg.addEventListener("contextmenu", (e) => e.preventDefault());
     this._built = true;
+  }
+
+  _section(name, html) {
+    const el = this.shadowRoot.querySelector(`.${name}`);
+    if (el) {
+      el.innerHTML = html;
+      el.hidden = !html;
+    }
   }
 
   _render() {
     if (!this._built) this._build();
     const t = this._t;
-    const root = this.shadowRoot;
     const st = this._state;
     if (!st) {
-      root.querySelector(".head").innerHTML = `<div class="title">${esc(this._entryId ? errorText(this._error || "not_loaded", this._hass?.language) : t.noAquarium)}</div>`;
+      const msg = this._empty ? t.noAquarium : this._error ? this._errorText() : t.loading;
+      this._section("head", `<div class="title">Aquarium Light</div><div class="help">${esc(msg)}</div>`);
+      for (const s of ["prog", "curvehead", "moments", "night", "power", "lamps", "clean"]) this._section(s, "");
       return;
     }
-    const programs = Object.keys(st.programs);
-    const maint = st.maintenance?.active;
-    root.querySelector(".head").innerHTML = `
+    const edit = this._canEdit;
+    const dis = edit ? "" : "disabled";
+    const s = this._settings;
+
+    // en-tête
+    const phase = t.phase[st.phase] || st.phase || "";
+    this._section("head", `
       <div class="title">${esc(st.title)}</div>
-      <select class="program" ${this._draft ? "disabled" : ""}>
-        ${programs.map((p) => `<option value="${esc(p)}" ${p === st.active_program ? "selected" : ""}>${esc(p)}</option>`).join("")}
-      </select>
-      <span class="badge">${esc(t.phase[st.phase] || st.phase || "")}</span>
-      <span class="badge">🌙 ${esc(st.moon?.illumination ?? "")} %</span>
-      <button class="maint ${maint ? "on" : ""}">🔧 ${esc(t.maintenance)}</button>`;
+      <div class="now">${esc(t.now)} : <b>${esc(st.level_now)} %</b> · ${esc(phase)}</div>
+      ${edit ? "" : `<div class="readonly">${esc(t.readOnly)}</div>`}
+      <div class="row"><span class="grow">${esc(t.auto)}</span>${this._yesNo("auto", s.auto_enabled, dis)}</div>
+      ${s.auto_enabled ? "" : `<div class="help">${esc(t.autoHelp)}</div>`}`);
 
-    const program = this._program;
-    const inUse = new Set(st.roles_in_use || []);
-    root.querySelector(".legend").innerHTML = Object.keys(program).map((role) => `
-      <span class="chip ${role === this._selectedRole ? "sel" : ""} ${inUse.has(role) ? "" : "dim"}" data-role="${esc(role)}">
-        <span class="dot" style="background:${roleColor(role)}"></span>${esc(t.roles[role] || role)}
-      </span>`).join("");
+    // programme
+    const programs = Object.keys(st.programs);
+    let form = "";
+    if (this._form === "create" || this._form === "rename") {
+      form = `<div class="row"><input class="formname grow" placeholder="${esc(this._form === "create" ? t.newName : t.renameTo)}"
+        value="${this._form === "rename" ? esc(st.active_program) : ""}">
+        <button class="primary" data-action="form-ok">${esc(this._form === "create" ? t.create : t.ok)}</button>
+        <button data-action="form-cancel">${esc(t.cancel)}</button></div>`;
+    } else if (this._form === "delete") {
+      form = `<div class="row"><span class="grow">${esc(t.delAsk(st.active_program))}</span>
+        <button class="danger" data-action="form-ok">${esc(t.confirmDel)}</button>
+        <button data-action="form-cancel">${esc(t.cancel)}</button></div>`;
+    }
+    this._section("prog", `
+      <h3>${esc(t.program)}</h3>
+      <div class="row">
+        <select class="grow" data-action="program" ${dis}>
+          ${programs.map((p) => `<option value="${esc(p)}" ${p === st.active_program ? "selected" : ""}>${esc(p)}</option>`).join("")}
+        </select>
+        ${edit ? `<button data-action="form" data-form="create">${esc(t.newP)}</button>
+        <button data-action="form" data-form="rename">${esc(t.rename)}</button>
+        <button data-action="form" data-form="delete" ${programs.length <= 1 ? "disabled" : ""}>${esc(t.del)}</button>` : ""}
+      </div>${form}`);
 
-    root.querySelector(".info").textContent = this._infoText();
-
-    const bar = root.querySelector(".bar");
-    bar.innerHTML = this._draft ? `
-      ${this._error ? `<span class="err">${esc(errorText(this._error, this._hass?.language))}</span>` : ""}
-      <span class="spacer"></span>
-      <button class="cancel">${esc(t.cancel)}</button>
-      <button class="save primary" ${this._error || this._saving ? "disabled" : ""}>${esc(this._saving ? t.saving : t.save)}</button>`
-      : (this._error ? `<span class="err">${esc(errorText(this._error, this._hass?.language))}</span>` : "");
-
+    // courbe
+    const roles = this._roles;
+    const role = this._currentRole;
+    const tabs = roles.length > 1 ? `<div class="tabs">${roles.map((r) => `
+      <button class="tab ${r === role ? "sel" : ""}" data-action="tab" data-role="${esc(r)}">
+        <span class="dot" style="background:${roleColor(r)}"></span>${esc(t.roles[r] || r)}</button>`).join("")}</div>` : "";
+    this._section("curvehead", `<h3>${esc(t.curve)}</h3><div class="help">${esc(t.curveHelp)}</div>${tabs}`);
+    this._renderMoments();
     this._drawChart();
+
+    // nuit
+    const hasMoonChannel = (st.roles_in_use || []).includes(MOON);
+    const moon = this._program[MOON];
+    this._section("night", `<h3>${esc(t.night)}</h3>${hasMoonChannel ? `
+      <div class="help">${esc(t.moonHelp(st.moon?.illumination ?? 0))}</div>
+      <div class="row"><span class="grow">${esc(t.moon)}</span>${this._yesNo("moon", !!moon, dis)}</div>
+      ${moon ? `<div class="row"><span class="grow">${esc(t.moonMax)}</span>
+        <input class="small" type="number" min="0" max="100" step="1" inputmode="numeric" data-action="moon-level" value="${esc(moon.level)}" ${dis}> %</div>` : ""}`
+      : `<div class="help">${esc(t.noMoon)}</div>`}`);
+
+    // puissance générale
+    this._section("power", `<h3>${esc(t.general)}</h3><div class="help">${esc(t.generalHelp)}</div>
+      <div class="row"><input type="range" min="0" max="100" step="5" data-action="power" value="${esc(s.max_intensity)}" ${dis}>
+        <output>${esc(s.max_intensity)} %</output></div>`);
+
+    // lampes (seulement s'il y en a plusieurs)
+    const lamps = st.lamps || [];
+    this._section("lamps", lamps.length > 1 ? `<h3>${esc(t.lamps)}</h3>${lamps.map((l) => `
+      <div class="row"><span class="grow">${esc(l.name)} ${esc(t.follows)}</span>
+        <select data-action="lamp-program" data-lamp="${esc(l.lamp_id)}" ${dis}>
+          <option value="" ${l.program ? "" : "selected"}>${esc(t.followAquarium)}</option>
+          ${programs.map((p) => `<option value="${esc(p)}" ${p === l.program ? "selected" : ""}>${esc(p)}</option>`).join("")}
+        </select></div>`).join("")}` : "");
+
+    // nettoyage
+    const active = st.maintenance?.active;
+    const until = st.maintenance?.until ? new Date(st.maintenance.until) : null;
+    const untilText = active ? (until ? t.until(formatHM(until.getHours() * 60 + until.getMinutes())) : t.untilStop) : "";
+    this._section("clean", `<h3>🧽 ${esc(t.clean)}</h3><div class="help">${esc(t.cleanHelp)}</div>
+      <div class="row">${esc(t.cleanAt)}
+        <input class="small" type="number" min="1" max="100" inputmode="numeric" data-action="clean-level" value="${esc(s.maintenance_level)}" ${dis}> %
+        ${esc(t.during)}
+        <input class="small" type="number" min="0" max="1440" inputmode="numeric" data-action="clean-duration" value="${esc(s.maintenance_duration)}" ${dis}> ${esc(t.minutes)}
+        <span class="grow"></span>
+        ${active ? `<button class="on" data-action="clean-stop" ${dis}>${esc(t.stop)}</button>`
+          : `<button class="primary" data-action="clean-start" ${dis}>${esc(t.start)}</button>`}
+      </div>${untilText ? `<div class="info">${esc(untilText)}</div>` : ""}`);
+
+    // barre d'enregistrement
+    const bar = this.shadowRoot.querySelector(".bar");
+    if (!bar) return;
+    const message = this._error ? `<div class="err grow">${esc(this._errorText())}</div>`
+      : this._info === "saved" ? `<div class="info grow">${esc(t.saved)}</div>` : "";
+    if (this._dirty) {
+      bar.hidden = false;
+      bar.innerHTML = `${message}<span class="grow">${esc(t.unsaved)}</span>
+        <button data-action="cancel">${esc(t.cancel)}</button>
+        <button class="primary" data-action="save" ${this._error || this._saving ? "disabled" : ""}>${esc(this._saving ? t.saving : t.save)}</button>`;
+    } else {
+      bar.hidden = !message;
+      bar.innerHTML = message;
+    }
   }
 
-  _infoText() {
+  _errorText() {
+    if (this._error === "save_first") return this._t.saveFirst;
+    return errorText(this._error, this._hass?.language, { ...this._errorParams, code: this._errorParams.code || this._error });
+  }
+
+  _yesNo(action, value, dis) {
     const t = this._t;
-    const role = this._selectedRole;
-    const curve = role && this._program[role];
-    if (!curve) return t.hint;
-    if (curve.mode === "simple") {
-      let s = `${t.sunrise} ${curve.sunrise} · ${t.sunset} ${curve.sunset} · ${t.ramp} ${curve.ramp_min} min · ${t.max} ${curve.peak} %`;
-      if (curve.siesta) s += ` · ${t.siesta} ${curve.siesta.start}–${curve.siesta.end} (${curve.siesta.level} %)`;
-      return s;
-    }
-    if (curve.mode === "points") return t.points(Object.keys(curve.points).length);
-    if (curve.mode === "night") return t.moon(curve.level);
-    return "";
+    return `<span class="seg">
+      <button class="${value ? "on" : ""}" data-action="${action}" data-value="true" ${dis}>${esc(t.yes)}</button>
+      <button class="${value ? "" : "on"}" data-action="${action}" data-value="false" ${dis}>${esc(t.no)}</button></span>`;
   }
 
-  _handles() {
-    const role = this._selectedRole;
+  _renderMoments() {
+    const t = this._t;
+    const role = this._currentRole;
     const curve = role && this._program[role];
-    if (!curve) return [];
-    const handles = handlesFor(curve);
-    if (curve.mode === "night") {
-      // poignée placée au milieu de la nuit, d'après la courbe affichée
-      const samples = this._samples?.[role] || [];
-      const lit = samples.filter(([, v]) => v > 0);
-      const mid = lit.length ? lit[Math.floor(lit.length / 2)][0] : 0;
-      return handles.map((h) => ({ ...h, minute: mid }));
+    if (!role) return this._section("moments", "");
+    if (!curve) {
+      return this._section("moments", `<div class="help">${esc(t.noCurve)}</div>
+        ${this._canEdit ? `<button class="primary" data-action="create-curve">${esc(t.createCurve)}</button>` : ""}`);
     }
-    return handles;
+    if (curve.mode !== "points") return this._section("moments", "");
+    const dis = this._canEdit ? "" : "disabled";
+    const color = roleColor(role);
+    const rows = moments(curve).map((m, i) => `
+      <div class="moment ${m.time === this._sel ? "sel" : ""}">
+        <span class="badge" style="background:${color}" data-action="select" data-time="${m.time}">${i + 1}</span>
+        <span class="stepper">
+          <button data-action="step" data-time="${m.time}" data-field="time" data-dir="-1" ${dis} aria-label="−5 min">−</button>
+          <input type="time" step="300" data-action="time" data-time="${m.time}" value="${m.time}" ${dis}>
+          <button data-action="step" data-time="${m.time}" data-field="time" data-dir="1" ${dis} aria-label="+5 min">+</button>
+        </span>
+        <span class="stepper">
+          <button data-action="step" data-time="${m.time}" data-field="value" data-dir="-1" ${dis} aria-label="−5 %">−</button>
+          <input type="number" min="0" max="100" inputmode="decimal" data-action="value" data-time="${m.time}" value="${m.value}" ${dis}>
+          <button data-action="step" data-time="${m.time}" data-field="value" data-dir="1" ${dis} aria-label="+5 %">+</button>
+        </span>
+        ${this._canEdit ? `<button class="danger" data-action="remove" data-time="${m.time}" title="${esc(t.removeMoment)}" aria-label="${esc(t.removeMoment)}">🗑</button>` : "<span></span>"}
+      </div>`).join("");
+    return this._section("moments", `
+      <div class="colhead"><span>n°</span><span>${esc(t.hour)}</span><span>${esc(t.power)} (%)</span><span></span></div>
+      ${rows}
+      ${this._canEdit ? `<div class="row"><button data-action="add">${esc(t.addMoment)}</button></div>` : ""}`);
   }
 
   _drawChart() {
-    const W = this._width;
     const svg = this._svg;
+    if (!svg) return;
+    const W = this._width;
     svg.setAttribute("viewBox", `0 0 ${W} ${HEIGHT}`);
     svg.setAttribute("height", HEIGHT);
     // pas de bandes vides : un pixel à l'écran = une unité du viewBox, le pointage reste exact
     svg.setAttribute("preserveAspectRatio", "none");
-    svg.classList.toggle("editing", !!this._selectedRole);
     const parts = [];
     for (let m = 0; m <= DAY; m += 180) {
       const x = toX(m, W);
       parts.push(`<line class="grid" x1="${x}" x2="${x}" y1="${PAD}" y2="${HEIGHT - PAD}"/>`);
-      if (m < DAY) parts.push(`<text class="label" x="${x + 3}" y="${HEIGHT - 3}">${String(m / 60).padStart(2, "0")}h</text>`);
+      if (m < DAY) parts.push(`<text class="label" x="${x + 3}" y="${HEIGHT - 4}">${String(m / 60).padStart(2, "0")}h</text>`);
     }
     for (const v of [0, 50, 100]) {
       const y = toY(v, HEIGHT, PAD);
-      parts.push(`<line class="grid" x1="0" x2="${W}" y1="${y}" y2="${y}" opacity=".5"/><text class="label" x="2" y="${y - 2}">${v}%</text>`);
+      parts.push(`<line class="grid" x1="0" x2="${W}" y1="${y}" y2="${y}" opacity=".5"/><text class="label" x="2" y="${y - 3}">${v}%</text>`);
     }
+    const role = this._currentRole;
+    const shown = new Set(this._roles);
+    if ((this._state?.roles_in_use || []).includes(MOON)) shown.add(MOON);
     const samples = this._samples || {};
     const dashed = this._error && this._draft ? `stroke-dasharray="6 4"` : "";
-    for (const [role, pts] of Object.entries(samples)) {
+    for (const [r, pts] of Object.entries(samples)) {
+      if (!shown.has(r)) continue;
       const path = pts.map(([m, v]) => `${toX(m, W).toFixed(1)},${toY(v, HEIGHT, PAD).toFixed(1)}`).join(" ");
-      const color = roleColor(role);
-      if (role === "moon") {
+      const color = roleColor(r);
+      if (r === MOON) {
         const base = toY(0, HEIGHT, PAD);
-        parts.push(`<polygon points="0,${base} ${path} ${W},${base}" fill="${color}" opacity=".25"/>`);
+        parts.push(`<polygon points="0,${base} ${path} ${W},${base}" fill="${color}" opacity=".3"/>`);
+        continue;
       }
-      const width = role === this._selectedRole ? 3 : 1.5;
-      parts.push(`<polyline points="${path}" fill="none" stroke="${color}" stroke-width="${width}" stroke-linejoin="round" ${dashed}/>`);
+      parts.push(`<polyline points="${path}" fill="none" stroke="${color}" stroke-width="${r === role ? 3 : 1.5}"
+        opacity="${r === role ? 1 : 0.6}" stroke-linejoin="round" ${dashed}/>`);
     }
     if (this._state) {
       const x = toX(this._state.now_minute, W);
-      parts.push(`<line class="now" x1="${x}" x2="${x}" y1="${PAD - 6}" y2="${HEIGHT - PAD}"/>`);
+      parts.push(`<line class="nowline" x1="${x}" x2="${x}" y1="${PAD - 8}" y2="${HEIGHT - PAD}"/>`);
     }
-    const color = roleColor(this._selectedRole);
-    for (const h of this._handles()) {
-      const x = toX(h.minute, W);
-      const y = toY(h.value, HEIGHT, PAD);
-      parts.push(`<circle cx="${x}" cy="${y}" r="${HIT}" fill="transparent"/>`);
-      parts.push(`<circle cx="${x}" cy="${y}" r="7" fill="${color}" stroke="var(--card-background-color, #fff)" stroke-width="2"/>`);
+    const curve = role && this._program[role];
+    if (curve?.mode === "points") {
+      const color = roleColor(role);
+      moments(curve).forEach((m, i) => {
+        const x = toX(m.minute, W);
+        const y = toY(m.value, HEIGHT, PAD);
+        const sel = m.time === this._sel;
+        parts.push(`<circle cx="${x}" cy="${y}" r="${HIT}" fill="transparent"/>`);
+        parts.push(`<circle cx="${x}" cy="${y}" r="${sel ? 12 : 10}" fill="${color}" stroke="${sel ? "var(--primary-text-color)" : "var(--card-background-color, #fff)"}" stroke-width="${sel ? 3 : 2}"/>`);
+        parts.push(`<text class="num" x="${x}" y="${y + 4}" text-anchor="middle">${i + 1}</text>`);
+      });
     }
     svg.innerHTML = parts.join("");
   }
@@ -406,18 +800,21 @@ class AquariumLightCard extends HTMLElement {
   // ------------------------------------------------------------ gestes
   _local(e) {
     const r = this._svg.getBoundingClientRect();
-    const sx = this._width / (r.width || this._width);
-    const sy = HEIGHT / (r.height || HEIGHT);
-    return { x: (e.clientX - r.left) * sx, y: (e.clientY - r.top) * sy };
+    return {
+      x: (e.clientX - r.left) * (this._width / (r.width || this._width)),
+      y: (e.clientY - r.top) * (HEIGHT / (r.height || HEIGHT)),
+    };
   }
 
   _hit(p) {
+    const curve = this._program[this._currentRole];
+    if (curve?.mode !== "points") return null;
     let best = null;
     let bestD = HIT;
-    for (const h of this._handles()) {
-      const d = Math.hypot(toX(h.minute, this._width) - p.x, toY(h.value, HEIGHT, PAD) - p.y);
+    for (const m of moments(curve)) {
+      const d = Math.hypot(toX(m.minute, this._width) - p.x, toY(m.value, HEIGHT, PAD) - p.y);
       if (d <= bestD) {
-        best = h;
+        best = m;
         bestD = d;
       }
     }
@@ -425,31 +822,16 @@ class AquariumLightCard extends HTMLElement {
   }
 
   _onDown(e) {
-    const role = this._selectedRole;
-    const curve = role && this._program[role];
-    if (!curve) return;
-    const p = this._local(e);
-    const handle = this._hit(p);
-    if (handle) {
-      e.preventDefault();
+    if (e.button !== undefined && e.button !== 0) return;
+    const hit = this._hit(this._local(e));
+    if (!hit) return;
+    e.preventDefault();
+    this._sel = hit.time;
+    if (this._canEdit) {
       this._svg.setPointerCapture?.(e.pointerId);
-      this._drag = { id: handle.id, axis: handle.axis, start: p, moved: false, handle };
-      if (curve.mode === "points") {
-        this._longPress = setTimeout(() => {
-          if (this._drag && !this._drag.moved) {
-            this._setCurve(role, removePoint(this._program[role], handle.id.slice(2)));
-            this._drag = null;
-            this._render();
-            this._preview(true);
-          }
-        }, LONG_PRESS_MS);
-      }
-    } else if (curve.mode === "points") {
-      e.preventDefault();
-      this._setCurve(role, addPoint(curve, toMinute(p.x, this._width), toValue(p.y, HEIGHT, PAD)));
-      this._render();
-      this._preview(true);
+      this._drag = { time: hit.time, start: this._local(e), moved: false };
     }
+    this._render();
   }
 
   _onMove(e) {
@@ -457,48 +839,26 @@ class AquariumLightCard extends HTMLElement {
     const p = this._local(e);
     if (!this._drag.moved && Math.hypot(p.x - this._drag.start.x, p.y - this._drag.start.y) < 4) return;
     this._drag.moved = true;
-    clearTimeout(this._longPress);
-    const role = this._selectedRole;
-    const h = this._drag.handle;
-    const minute = this._drag.axis === "y" ? h.minute : toMinute(p.x, this._width);
-    const value = this._drag.axis === "x" ? h.value : toValue(p.y, HEIGHT, PAD);
-    const before = this._program[role];
-    const next = applyDrag(before, this._drag.id, minute, value);
-    if (next.mode === "points") {
-      // le point suit le doigt : si l'heure visée était libre, il porte maintenant ce nom
-      const time = formatHM(snapMinute(minute));
-      if (!(time in before.points)) this._drag.id = `p:${time}`;
-    }
-    this._setCurve(role, next);
-    this._tip.style.display = "block";
-    this._tip.textContent = `${formatHM(snapMinute(minute))} · ${snapValue(value)} %`;
+    const role = this._currentRole;
+    const r = dragMoment(this._program[role], this._drag.time, toMinute(p.x, this._width), toValue(p.y, HEIGHT, PAD));
+    this._edit((d) => { d.program = { ...d.program, [role]: r.curve }; });
+    this._drag.time = r.time;
+    this._sel = r.time;
+    this._error = null;
     this._drawChart();
-    this.shadowRoot.querySelector(".info").textContent = this._infoText();
+    this._renderMoments();
     this._preview();
   }
 
   _onUp(e) {
-    clearTimeout(this._longPress);
     if (!this._drag) return;
     this._svg.releasePointerCapture?.(e.pointerId);
     const moved = this._drag.moved;
     this._drag = null;
-    this._tip.style.display = "none";
     if (moved) {
       this._render();
       this._preview(true);
     }
-  }
-
-  _onDouble(e) {
-    const role = this._selectedRole;
-    const curve = role && this._program[role];
-    if (!curve || curve.mode !== "points") return;
-    const handle = this._hit(this._local(e));
-    if (!handle) return;
-    this._setCurve(role, removePoint(curve, handle.id.slice(2)));
-    this._render();
-    this._preview(true);
   }
 }
 
@@ -546,9 +906,11 @@ if (!customElements.get("aquarium-light-card")) customElements.define("aquarium-
 if (!customElements.get("aquarium-light-card-editor")) customElements.define("aquarium-light-card-editor", AquariumLightCardEditor);
 
 window.customCards = window.customCards || [];
-if (!window.customCards.some((c) => c.type === "aquarium-light-card")) window.customCards.push({
-  type: "aquarium-light-card",
-  name: "Aquarium Light",
-  description: "Courbes de l'aquarium sur 24 h, réglables par glissement / 24 h light curves, editable by dragging.",
-  preview: false,
-});
+if (!window.customCards.some((c) => c.type === "aquarium-light-card")) {
+  window.customCards.push({
+    type: "aquarium-light-card",
+    name: "Aquarium Light",
+    description: "Toute la lumière de l'aquarium sur une page / All aquarium light settings on one page.",
+    preview: false,
+  });
+}

@@ -20,9 +20,9 @@ Il faut Home Assistant **2025.7** ou plus récent.
 
 Pour ajouter d'autres lampes, utilisez **Ajouter une lampe** sur la carte de l'aquarium. Pour ajouter un autre aquarium, utilisez **Ajouter une entrée**.
 
-## Carte graphique
+## La carte : tout régler sur une page
 
-L'intégration fournit une carte de tableau de bord qui affiche les courbes de la journée (0 h → 24 h) et permet de les régler au doigt ou à la souris. Rien à installer en plus : la carte est livrée avec l'intégration. Après une mise à jour, rechargez la page du navigateur.
+L'intégration fournit une carte de tableau de bord où tout se règle sur une seule page, sans rien connaître : la courbe de lumière de la journée, la lumière de lune, la puissance et le nettoyage. Rien à installer en plus. Après une mise à jour, rechargez la page du navigateur.
 
 **Ajouter la carte :** *Modifier le tableau de bord → Ajouter une carte → Aquarium Light*. Avec plusieurs aquariums, choisissez celui à afficher dans l'éditeur de la carte. En YAML :
 
@@ -31,17 +31,23 @@ type: custom:aquarium-light-card
 aquarium: 0123456789abcdef   # facultatif : identifiant de l'entrée, sinon le premier aquarium
 ```
 
-**Ce qu'elle montre :** une courbe par couleur, la lune en zone grisée, un trait vertical pour l'heure actuelle, la phase en cours, l'éclairement de la lune, le programme actif (modifiable dans la liste) et un bouton **Maintenance**.
+De haut en bas, la carte montre :
 
-**Régler une courbe :**
-- touchez une couleur sous le graphe pour la sélectionner : ses poignées apparaissent ;
-- **courbe simple** : faites glisser le lever, la fin de montée (heure et maximum), le début de descente, le coucher et, s'il y a une sieste, son début, sa fin et son niveau ;
-- **courbe par points** : faites glisser un point ; touchez une zone vide pour en ajouter un ; appui long ou double-clic sur un point pour le supprimer (le dernier point ne peut pas être supprimé) ;
-- **lune** : faites glisser la poignée pour régler le niveau à la pleine lune ;
-- les heures sont arrondies à 5 minutes, les intensités à 1 %. L'aperçu se met à jour pendant le glissement ;
-- **Enregistrer** sauvegarde le programme actif ; **Annuler** revient à la version enregistrée. Si le réglage est invalide (par exemple une montée plus longue que la journée), la courbe s'affiche en pointillés avec un message, et **Enregistrer** reste grisé.
+- **Maintenant** : la puissance actuelle et le moment de la journée, et l'**allumage automatique** (oui / non).
+- **Programme** : le programme utilisé, et les boutons *Nouveau* (copie du programme affiché), *Renommer* et *Supprimer*.
+- **Courbe de la journée** : le graphe sur 24 h et, dessous, la liste des **moments**. Un moment, c'est une heure et une puissance ; la lumière passe en douceur d'un moment au suivant. Chaque moment a un numéro, le même sur le graphe et dans la liste.
+  - les boutons **−** et **+** changent l'heure de 5 minutes ou la puissance de 5 % ; on peut aussi taper la valeur ;
+  - **+ Ajouter un moment** en ajoute un dans le plus grand écart ; la corbeille en supprime un ;
+  - on peut aussi faire glisser un rond du graphe avec le doigt ;
+  - si la lampe a plusieurs couleurs, des onglets permettent de passer de l'une à l'autre.
+- **La nuit** : la lumière de lune (oui / non et puissance à la pleine lune), si une lampe a un canal « Lune ».
+- **Puissance générale** : baisse toute la courbe d'un coup.
+- **Lampes** : avec plusieurs lampes, chacune peut suivre le programme de l'aquarium ou un autre.
+- **Nettoyage** : lumière fixe à X % pendant Y minutes, avec le bouton *Allumer* / *Arrêter*.
 
-Modifier les courbes depuis la carte nécessite un compte administrateur.
+Rien n'est enregistré tant que vous n'appuyez pas sur **Enregistrer** (la barre apparaît dès qu'il y a un changement) ; **Annuler** revient en arrière. Le choix du programme, les boutons du programme et *Allumer* le nettoyage agissent tout de suite. Les réglages se modifient avec un compte administrateur ; les autres comptes voient la carte sans pouvoir la changer.
+
+Une courbe faite avec « Lever et coucher » dans le menu *Configurer* s'affiche aussi en moments, avec exactement la même lumière.
 
 ## Lampes, canaux et rôles
 

@@ -1,4 +1,4 @@
-// Logique pure de la carte Aquarium Light : coordonnées, poignées, glissements.
+// Logique pure de la carte Aquarium Light : coordonnées et « moments de la journée ».
 // Aucun calcul de courbe ici : les courbes affichées viennent de l'intégration.
 
 export const DAY = 1440;
@@ -17,8 +17,11 @@ export const roleColor = (role) => ROLE_COLORS[role] || "#888888";
 
 // ------------------------------------------------------------------ heures
 export function parseHM(text) {
-  const [h, m] = String(text).split(":").map(Number);
-  return h * 60 + m;
+  const match = /^(\d{1,2}):(\d{2})$/.exec(String(text).trim());
+  if (!match) return NaN;
+  const h = Number(match[1]);
+  const m = Number(match[2]);
+  return h < 24 && m < 60 ? h * 60 + m : NaN;
 }
 
 export function formatHM(minute) {
@@ -29,6 +32,7 @@ export function formatHM(minute) {
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 export const snapMinute = (m) => clamp(Math.round(m / 5) * 5, 0, DAY);
 export const snapValue = (v) => clamp(Math.round(v), 0, 100);
+const LAST_MINUTE = DAY - 5; // 23:55 : un moment ne passe jamais au lendemain
 
 // ------------------------------------------------------------- coordonnées
 export const toX = (minute, width) => (minute / DAY) * width;
@@ -36,135 +40,132 @@ export const toMinute = (x, width) => (x / width) * DAY;
 export const toY = (value, height, pad) => height - pad - (value / 100) * (height - 2 * pad);
 export const toValue = (y, height, pad) => ((height - pad - y) / (height - 2 * pad)) * 100;
 
-// ----------------------------------------------------------------- poignées
-export function handlesFor(curve) {
-  if (curve.mode === "simple") {
-    const sunrise = parseHM(curve.sunrise);
-    const sunset = parseHM(curve.sunset);
-    const ramp = curve.ramp_min;
-    const handles = [
-      { id: "sunrise", minute: sunrise, value: 0, axis: "x" },
-      { id: "rampUp", minute: (sunrise + ramp) % DAY, value: curve.peak, axis: "xy" },
-      { id: "rampDown", minute: (sunset - ramp + DAY) % DAY, value: curve.peak, axis: "xy" },
-      { id: "sunset", minute: sunset, value: 0, axis: "x" },
-    ];
-    if (curve.siesta) {
-      const start = parseHM(curve.siesta.start);
-      const end = parseHM(curve.siesta.end);
-      const length = (end - start + DAY) % DAY;
-      handles.push(
-        { id: "siestaStart", minute: start, value: curve.peak, axis: "x" },
-        { id: "siestaEnd", minute: end, value: curve.peak, axis: "x" },
-        { id: "siestaLevel", minute: (start + length / 2) % DAY, value: curve.siesta.level, axis: "y" },
-      );
-    }
-    return handles;
-  }
-  if (curve.mode === "points") {
-    return Object.entries(curve.points).map(([t, v]) => ({ id: `p:${t}`, minute: parseHM(t), value: v, axis: "xy" }));
-  }
-  if (curve.mode === "night") {
-    return [{ id: "level", minute: 0, value: curve.level, axis: "y" }];
-  }
-  return [];
-}
+// --------------------------------------------------- moments de la journée
+// Une courbe en points : { mode: "points", points: { "HH:MM": % }, interpolation }.
+// Toutes les fonctions sont immuables et renvoient une nouvelle courbe.
 
-function sortedPoints(points) {
+function sorted(points) {
   return Object.fromEntries(Object.entries(points).sort(([a], [b]) => parseHM(a) - parseHM(b)));
 }
 
-// --------------------------------------------------------------- glissement
-// Écart a − b en minutes, ramené dans ]−12 h, +12 h] (gère le passage de minuit).
-const signedDiff = (a, b) => ((a - b + DAY / 2 + DAY) % DAY) - DAY / 2;
-
-export function applyDrag(curve, handleId, minute, value) {
-  const m = snapMinute(minute);
-  const v = snapValue(value);
-  if (curve.mode === "simple") {
-    const sunrise = parseHM(curve.sunrise);
-    const sunset = parseHM(curve.sunset);
-    switch (handleId) {
-      case "sunrise":
-        return { ...curve, sunrise: formatHM(m) };
-      case "sunset":
-        return { ...curve, sunset: formatHM(m) };
-      case "rampUp":
-        return { ...curve, ramp_min: Math.max(5, signedDiff(m, sunrise)), peak: Math.max(1, v) };
-      case "rampDown":
-        return { ...curve, ramp_min: Math.max(5, signedDiff(sunset, m)), peak: Math.max(1, v) };
-      case "siestaStart":
-        return { ...curve, siesta: { ...curve.siesta, start: formatHM(m) } };
-      case "siestaEnd":
-        return { ...curve, siesta: { ...curve.siesta, end: formatHM(m) } };
-      case "siestaLevel":
-        return { ...curve, siesta: { ...curve.siesta, level: clamp(v, 0, curve.peak - 1) } };
-      default:
-        return curve;
-    }
-  }
-  if (curve.mode === "points" && handleId.startsWith("p:")) {
-    const old = handleId.slice(2);
-    const target = formatHM(m);
-    const points = { ...curve.points };
-    if (target !== old && target in points) {
-      points[old] = v; // heure déjà prise : seule la valeur change
-      return { ...curve, points };
-    }
-    delete points[old];
-    points[target] = v;
-    return { ...curve, points: sortedPoints(points) };
-  }
-  if (curve.mode === "night" && handleId === "level") {
-    return { ...curve, level: v, min_level: Math.min(curve.min_level ?? 0, v) };
-  }
-  return curve;
+export function moments(curve) {
+  return Object.entries(curve.points)
+    .map(([time, value]) => ({ time, minute: parseHM(time), value }))
+    .sort((a, b) => a.minute - b.minute);
 }
 
-export function addPoint(curve, minute, value) {
-  if (curve.mode !== "points") return curve;
-  const t = formatHM(snapMinute(minute));
-  if (t in curve.points) return curve;
-  return { ...curve, points: sortedPoints({ ...curve.points, [t]: snapValue(value) }) };
+/** Change l'heure et/ou la valeur d'un moment. Renvoie { curve } ou { error, time }. */
+export function setMoment(curve, oldTime, { time, value } = {}) {
+  const minute = time === undefined ? parseHM(oldTime) : parseHM(time);
+  if (Number.isNaN(minute)) return { error: "invalid_time", time };
+  const target = formatHM(minute);
+  if (target !== oldTime && target in curve.points) return { error: "duplicate_time", time: target };
+  const points = { ...curve.points };
+  const current = points[oldTime];
+  delete points[oldTime];
+  points[target] = value === undefined ? current : clamp(Math.round(Number(value) * 10) / 10, 0, 100);
+  return { curve: { ...curve, points: sorted(points) }, time: target };
 }
 
-export function removePoint(curve, time) {
-  if (curve.mode !== "points" || !(time in curve.points) || Object.keys(curve.points).length <= 1) return curve;
+/** Boutons − / + : 5 minutes ou 5 %, sans sortir de la journée. */
+export function stepMoment(curve, time, field, direction) {
+  if (field === "value") {
+    return setMoment(curve, time, { value: Math.round(curve.points[time] + 5 * direction) });
+  }
+  const minute = clamp(parseHM(time) + 5 * direction, 0, LAST_MINUTE);
+  return setMoment(curve, time, { time: formatHM(minute) });
+}
+
+/** Ajoute un moment au milieu du plus grand écart entre deux moments. */
+export function addMoment(curve) {
+  const list = moments(curve);
+  let best = null;
+  const consider = (start, end, value) => {
+    const mid = snapMinute((start + end) / 2);
+    const minute = Math.min(mid, LAST_MINUTE);
+    if (end - start >= 10 && !(formatHM(minute) in curve.points) && (!best || end - start > best.gap)) {
+      best = { gap: end - start, minute, value };
+    }
+  };
+  if (list.length === 1) {
+    consider(list[0].minute, DAY, list[0].value);
+    consider(0, list[0].minute, list[0].value);
+  }
+  for (let i = 0; i + 1 < list.length; i++) {
+    consider(list[i].minute, list[i + 1].minute, Math.round((list[i].value + list[i + 1].value) / 2));
+  }
+  if (!best) return { curve, time: null };
+  const time = formatHM(best.minute);
+  return { curve: { ...curve, points: sorted({ ...curve.points, [time]: best.value }) }, time };
+}
+
+export function removeMoment(curve, time) {
+  if (!(time in curve.points) || Object.keys(curve.points).length <= 1) return curve;
   const points = { ...curve.points };
   delete points[time];
   return { ...curve, points };
 }
 
+/** Glissement d'un rond : heure à 5 min (jamais après 23:55), valeur à 1 %. */
+export function dragMoment(curve, time, minute, value) {
+  const target = formatHM(clamp(snapMinute(minute), 0, LAST_MINUTE));
+  const v = snapValue(value);
+  if (target !== time && target in curve.points) {
+    return { curve: { ...curve, points: { ...curve.points, [time]: v } }, time };
+  }
+  const points = { ...curve.points };
+  delete points[time];
+  points[target] = v;
+  return { curve: { ...curve, points: sorted(points) }, time: target };
+}
+
+export const newMoon = () => ({ mode: "night", level: 5, min_level: 0, follow_phase: true, ramp_min: 30 });
+
 // ------------------------------------------------------------------ erreurs
 export const ERRORS = {
   fr: {
-    invalid_ramp: "Transitions impossibles : le lever doit précéder le coucher, et la journée doit durer au moins deux transitions.",
-    invalid_siesta: "Sieste impossible : elle doit être dans la journée, durer au moins une transition et rester sous l'intensité max.",
-    invalid_intensity: "Intensité invalide (0 à 100 %).",
-    invalid_time: "Heure invalide.",
-    duplicate_time: "Deux points ont la même heure.",
-    empty_profile: "La courbe est vide.",
+    duplicate_time: "Il y a déjà un moment à {time}.",
+    invalid_time: "Heure invalide : écrivez-la comme 17:30.",
+    invalid_intensity: "La puissance doit être entre 0 et 100 %.",
+    empty_profile: "La courbe doit garder au moins un moment.",
     no_main_curve: "Le programme doit garder une courbe de jour.",
-    unknown_program: "Ce programme n'existe plus : rechargez la carte.",
-    not_loaded: "Aquarium introuvable ou non chargé.",
-    invalid_mode: "Type de courbe inconnu.",
+    invalid_ramp: "L'allumage et l'extinction sont trop proches.",
+    invalid_siesta: "La pause de midi n'est pas valable.",
+    invalid_name: "Ce nom est vide ou déjà utilisé.",
+    unknown_program: "Ce programme n'existe plus. La carte va se recharger.",
+    last_program: "Impossible de supprimer le dernier programme.",
+    unknown_lamp: "Cette lampe n'existe plus.",
+    not_loaded: "L'aquarium n'est pas disponible pour le moment.",
+    unauthorized: "Seul un administrateur peut modifier les réglages.",
+    invalid_mode: "Données de courbe inconnues.",
     invalid_structure: "Données invalides.",
+    invalid_format: "Valeur invalide.",
+    unknown: "Erreur : {code}",
   },
   en: {
-    invalid_ramp: "Impossible transitions: sunrise must come before sunset, and the day must last at least two transitions.",
-    invalid_siesta: "Impossible siesta: it must fit in the day, last at least one transition and stay below max intensity.",
-    invalid_intensity: "Invalid intensity (0 to 100 %).",
-    invalid_time: "Invalid time.",
-    duplicate_time: "Two points share the same time.",
-    empty_profile: "The curve is empty.",
-    no_main_curve: "The program must keep a day curve.",
-    unknown_program: "This program no longer exists: reload the card.",
-    not_loaded: "Aquarium not found or not loaded.",
-    invalid_mode: "Unknown curve type.",
+    duplicate_time: "There is already a moment at {time}.",
+    invalid_time: "Invalid time: write it like 17:30.",
+    invalid_intensity: "Power must be between 0 and 100 %.",
+    empty_profile: "The curve must keep at least one moment.",
+    no_main_curve: "The program must keep a daytime curve.",
+    invalid_ramp: "Switch-on and switch-off are too close.",
+    invalid_siesta: "The midday break is not valid.",
+    invalid_name: "This name is empty or already used.",
+    unknown_program: "This program no longer exists. The card will reload.",
+    last_program: "The last program cannot be deleted.",
+    unknown_lamp: "This lamp no longer exists.",
+    not_loaded: "The aquarium is not available right now.",
+    unauthorized: "Only an administrator can change the settings.",
+    invalid_mode: "Unknown curve data.",
     invalid_structure: "Invalid data.",
+    invalid_format: "Invalid value.",
+    unknown: "Error: {code}",
   },
 };
 
-export function errorText(code, lang) {
+export function errorText(code, lang, params = {}) {
   const l = String(lang || "en").split("-")[0];
-  return (ERRORS[l] && ERRORS[l][code]) || ERRORS.en[code] || code;
+  const table = ERRORS[l] || ERRORS.en;
+  const text = table[code] || ERRORS.en[code] || table.unknown;
+  return text.replace(/\{(\w+)\}/g, (_, key) => (key === "code" ? code : params[key] ?? ""));
 }

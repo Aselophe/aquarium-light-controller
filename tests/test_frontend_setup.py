@@ -16,5 +16,5 @@ async def test_frontend_registers_static_and_module(hass):
     ((cfg,),) = hass.http.async_register_static_paths.call_args.args
     assert cfg.url_path == "/aquarium_light/frontend" and cfg.path.endswith("aquarium_light/frontend")
     assert cfg.cache_headers is False
-    add.assert_called_once_with(hass, "/aquarium_light/frontend/aquarium-light-card.js?v=2.1.0")
-    assert CARD_URL == "/aquarium_light/frontend/aquarium-light-card.js?v=2.1.0"
+    add.assert_called_once_with(hass, "/aquarium_light/frontend/aquarium-light-card.js?v=2.2.0")
+    assert CARD_URL == "/aquarium_light/frontend/aquarium-light-card.js?v=2.2.0"

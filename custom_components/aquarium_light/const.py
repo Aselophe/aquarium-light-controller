@@ -7,7 +7,7 @@ from typing import Final
 from .program import MOON_ROLE, ROLES, WATER_TYPES
 
 DOMAIN: Final = "aquarium_light"
-VERSION: Final = "2.1.0"
+VERSION: Final = "2.2.0"
 
 CONF_PROGRAMS: Final = "programs"
 CONF_WATER_TYPE: Final = "water_type"

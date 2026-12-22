@@ -1,78 +1,98 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  parseHM, formatHM, snapMinute, snapValue, toX, toMinute, toY, toValue,
-  handlesFor, applyDrag, addPoint, removePoint, roleColor, errorText,
+  parseHM, formatHM, snapMinute, snapValue, toX, toY, toMinute, toValue, roleColor,
+  moments, setMoment, stepMoment, addMoment, removeMoment, dragMoment, newMoon, errorText,
 } from "../../custom_components/aquarium_light/frontend/card-logic.js";
 
-const S = { mode: "simple", sunrise: "10:00", sunset: "20:00", ramp_min: 60, peak: 80, siesta: null };
+const curve = (points, interpolation = "smooth") => ({ mode: "points", points, interpolation });
+const DAYCURVE = curve({ "10:00": 0, "11:00": 80, "19:00": 80, "20:00": 0 });
 
 test("time helpers", () => {
-  assert.equal(parseHM("10:30"), 630);
-  assert.equal(formatHM(1445), "00:05");
-  assert.equal(snapMinute(1447), 1440);
-  assert.equal(snapMinute(-3), 0);
-  assert.equal(snapValue(100.6), 100);
-});
-
-test("handles simple", () => {
-  assert.deepEqual(handlesFor(S).map((h) => [h.id, h.minute, h.value, h.axis]), [
-    ["sunrise", 600, 0, "x"], ["rampUp", 660, 80, "xy"], ["rampDown", 1140, 80, "xy"], ["sunset", 1200, 0, "x"]]);
-});
-
-test("handles siesta, points, night", () => {
-  const sz = { ...S, siesta: { start: "13:00", end: "15:00", level: 20 } };
-  assert.deepEqual(handlesFor(sz).slice(4).map((h) => [h.id, h.minute, h.value, h.axis]), [
-    ["siestaStart", 780, 80, "x"], ["siestaEnd", 900, 80, "x"], ["siestaLevel", 840, 20, "y"]]);
-  const P = { mode: "points", points: { "10:00": 0, "12:00": 50 }, interpolation: "linear" };
-  assert.deepEqual(handlesFor(P).map((h) => h.id), ["p:10:00", "p:12:00"]);
-  assert.deepEqual(handlesFor({ mode: "night", level: 3 }).map((h) => [h.id, h.value, h.axis]), [["level", 3, "y"]]);
-});
-
-test("drag rampUp changes ramp and peak, snapped", () => {
-  assert.deepEqual(applyDrag(S, "rampUp", 693, 61.4), { ...S, ramp_min: 95, peak: 61 });
-  assert.equal(S.ramp_min, 60);
-});
-
-test("drag sunrise / sunset / rampDown", () => {
-  assert.equal(applyDrag(S, "sunrise", 543, 0).sunrise, "09:05");
-  assert.equal(applyDrag(S, "sunset", 1442, 0).sunset, "00:00");
-  assert.equal(applyDrag(S, "rampDown", 1170, 90).ramp_min, 30);
-});
-
-test("drag clamps", () => {
-  assert.equal(applyDrag(S, "rampUp", 590, 120).ramp_min, 5);
-  assert.equal(applyDrag(S, "rampUp", 590, 120).peak, 100);
-  const sz = { ...S, siesta: { start: "13:00", end: "15:00", level: 20 } };
-  assert.equal(applyDrag(sz, "siestaLevel", 840, 95).siesta.level, 79);
-  assert.equal(applyDrag(sz, "siestaStart", 811, 0).siesta.start, "13:30");
-  assert.equal(sz.siesta.start, "13:00");
-});
-
-test("points add, move, remove", () => {
-  const P = { mode: "points", points: { "10:00": 0, "12:00": 50 }, interpolation: "linear" };
-  assert.deepEqual(Object.keys(addPoint(P, 662, 30).points), ["10:00", "11:00", "12:00"]);
-  assert.equal(addPoint(P, 600, 30), P);
-  assert.deepEqual(applyDrag(P, "p:12:00", 781, 40.6).points, { "10:00": 0, "13:00": 41 });
-  assert.deepEqual(applyDrag(P, "p:12:00", 600, 40).points, { "10:00": 0, "12:00": 40 });
-  assert.deepEqual(removePoint(P, "10:00").points, { "12:00": 50 });
-});
-
-test("remove last point refused", () => {
-  const one = { mode: "points", points: { "10:00": 5 }, interpolation: "linear" };
-  assert.equal(removePoint(one, "10:00"), one);
-});
-
-test("night level and coordinates", () => {
-  const N = { mode: "night", level: 3, min_level: 2, follow_phase: true, ramp_min: 30 };
-  assert.deepEqual(applyDrag(N, "level", 0, 1.2), { ...N, level: 1, min_level: 1 });
-  assert.equal(toX(720, 1000), 500);
-  assert.equal(toMinute(250, 1000), 360);
-  assert.equal(toY(100, 300, 20), 20);
-  assert.equal(toY(0, 300, 20), 280);
-  assert.equal(toValue(150, 300, 20), 50);
-  assert.ok(errorText("invalid_ramp", "fr").length > 0);
-  assert.equal(errorText("zzz", "fr"), "zzz");
+  assert.equal(parseHM("17:30"), 1050);
+  assert.equal(formatHM(1050), "17:30");
+  assert.equal(formatHM(1440), "00:00");
+  assert.equal(snapMinute(1052), 1050);
+  assert.equal(snapValue(101), 100);
+  assert.equal(snapValue(-3), 0);
   assert.equal(roleColor("white"), "#f2b632");
-  assert.equal(roleColor("violet"), "#888888");
+  assert.equal(roleColor("x"), "#888888");
+});
+
+test("coordinates round trip", () => {
+  assert.equal(toX(720, 600), 300);
+  assert.equal(toMinute(300, 600), 720);
+  assert.equal(toY(100, 220, 16), 16);
+  assert.equal(toY(0, 220, 16), 204);
+  assert.equal(toValue(110, 220, 16), 50);
+});
+
+test("moments are sorted and numbered by time", () => {
+  const m = moments(curve({ "20:00": 0, "10:00": 5 }));
+  assert.deepEqual(m, [{ time: "10:00", minute: 600, value: 5 }, { time: "20:00", minute: 1200, value: 0 }]);
+});
+
+test("setMoment changes time and value, keeps order and interpolation", () => {
+  const r = setMoment(DAYCURVE, "11:00", { time: "12:15", value: 70 });
+  assert.equal(r.error, undefined);
+  assert.deepEqual(Object.keys(r.curve.points), ["10:00", "12:15", "19:00", "20:00"]);
+  assert.equal(r.curve.points["12:15"], 70);
+  assert.equal(r.curve.interpolation, "smooth");
+  assert.equal(DAYCURVE.points["11:00"], 80, "immuable");
+});
+
+test("setMoment refuses a time already taken", () => {
+  const r = setMoment(DAYCURVE, "11:00", { time: "19:00" });
+  assert.deepEqual(r, { error: "duplicate_time", time: "19:00" });
+});
+
+test("setMoment clamps value and rejects bad time", () => {
+  assert.equal(setMoment(DAYCURVE, "11:00", { value: 140 }).curve.points["11:00"], 100);
+  assert.equal(setMoment(DAYCURVE, "11:00", { time: "25:99" }).error, "invalid_time");
+});
+
+test("stepMoment moves by 5 min or 5 %, never past the day", () => {
+  assert.equal(stepMoment(DAYCURVE, "11:00", "value", 1).curve.points["11:00"], 85);
+  assert.ok("11:05" in stepMoment(DAYCURVE, "11:00", "time", 1).curve.points);
+  assert.ok("09:55" in stepMoment(DAYCURVE, "10:00", "time", -1).curve.points);
+  const late = curve({ "23:55": 0, "10:00": 5 });
+  assert.ok("23:55" in stepMoment(late, "23:55", "time", 1).curve.points);
+  assert.equal(stepMoment(DAYCURVE, "10:00", "value", -1).curve.points["10:00"], 0);
+  assert.equal(stepMoment(DAYCURVE, "10:00", "time", 1).curve.points["10:05"], 0);
+  assert.equal(stepMoment(curve({ "10:00": 0, "10:05": 9 }), "10:00", "time", 1).error, "duplicate_time");
+});
+
+test("addMoment fills the biggest gap with the value in between", () => {
+  const r = addMoment(DAYCURVE);
+  assert.equal(r.time, "15:00");
+  assert.equal(r.curve.points["15:00"], 80);
+  const one = addMoment(curve({ "12:00": 40 }));
+  assert.equal(Object.keys(one.curve.points).length, 2);
+  assert.equal(one.curve.points[one.time], 40);
+});
+
+test("removeMoment refuses the last one", () => {
+  assert.deepEqual(Object.keys(removeMoment(DAYCURVE, "11:00").points), ["10:00", "19:00", "20:00"]);
+  const single = curve({ "12:00": 40 });
+  assert.equal(removeMoment(single, "12:00"), single);
+});
+
+test("dragMoment snaps, stays inside the day and follows the new time", () => {
+  const r = dragMoment(DAYCURVE, "11:00", 1440, 61.4);
+  assert.equal(r.time, "23:55");
+  assert.equal(r.curve.points["23:55"], 61);
+  const blocked = dragMoment(DAYCURVE, "11:00", 1140, 30);
+  assert.equal(blocked.time, "11:00");
+  assert.equal(blocked.curve.points["11:00"], 30);
+});
+
+test("newMoon is a night curve at 5 %", () => {
+  assert.deepEqual(newMoon(), { mode: "night", level: 5, min_level: 0, follow_phase: true, ramp_min: 30 });
+});
+
+test("errors are plain words in both languages", () => {
+  assert.equal(errorText("duplicate_time", "fr", { time: "17:00" }), "Il y a déjà un moment à 17:00.");
+  assert.equal(errorText("unauthorized", "fr"), "Seul un administrateur peut modifier les réglages.");
+  assert.equal(errorText("last_program", "en"), "The last program cannot be deleted.");
+  assert.equal(errorText("strange", "fr"), "Erreur : strange");
 });
