@@ -1,0 +1,42 @@
+start_maintenance:
+  fields:
+    aquarium:
+      required: true
+      selector:
+        config_entry:
+          integration: aquarium_light
+    duration_min:
+      selector:
+        number:
+          min: 0
+          max: 1440
+          unit_of_measurement: min
+          mode: box
+    level:
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 1
+          unit_of_measurement: "%"
+          mode: slider
+
+stop_maintenance:
+  fields:
+    aquarium:
+      required: true
+      selector:
+        config_entry:
+          integration: aquarium_light
+
+set_program:
+  fields:
+    aquarium:
+      required: true
+      selector:
+        config_entry:
+          integration: aquarium_light
+    program:
+      required: true
+      selector:
+        text:

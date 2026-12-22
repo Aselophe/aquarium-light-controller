@@ -1,19 +1,33 @@
-"""Validation des profils et interpolation des courbes (Python pur, sans dépendance HA)."""
+"""Courbes d'intensité (en %) : validation, compilation, évaluation.
+
+Python pur, sans dépendance à Home Assistant.
+
+Trois modes de courbe :
+- ``simple`` : lever, coucher, durée de rampe, pic, sieste facultative ;
+- ``points`` : points « HH:MM » → % saisis à la main ;
+- ``night``  : lumière de nuit allumée entre le coucher et le lever de la
+  courbe principale du programme (enveloppe 0-100, le niveau réel est
+  appliqué par le moteur).
+"""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 import math
 import re
-from typing import Any
+from typing import Any, Literal
 
 _TIME_RE = re.compile(r"^([01]?\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?$")
 
 SECONDS_PER_DAY = 86400
+MINUTES_PER_DAY = 1440
+
+Shape = Literal["linear", "smooth"]
+Wrap = Literal["hold", "cyclic"]
 
 
 class ProfileError(ValueError):
-    """Profil invalide. `code` correspond à une clé de traduction `options.error`."""
+    """Programme ou courbe invalide. `code` correspond à une clé de traduction d'erreur."""
 
     def __init__(self, code: str, detail: str = "") -> None:
         super().__init__(f"{code}: {detail}")
@@ -31,92 +45,272 @@ def parse_time(value: str) -> int:
 
 def format_time(seconds: int) -> str:
     """Secondes depuis minuit -> "HH:MM"."""
+    seconds = int(seconds) % SECONDS_PER_DAY
     return f"{seconds // 3600:02d}:{(seconds % 3600) // 60:02d}"
 
 
-def _parse_brightness(value: Any, where: str) -> int:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise ProfileError("invalid_brightness", where)
-    if isinstance(value, float):
-        if not value.is_integer():
-            raise ProfileError("invalid_brightness", where)
-        value = int(value)
-    if not 0 <= value <= 255:
-        raise ProfileError("invalid_brightness", where)
-    return value
-
-
-def validate_profile(name: str, points: Any) -> dict[str, int]:
-    """Valide un profil et le renvoie normalisé (heures "HH:MM" triées)."""
-    if not isinstance(points, dict):
-        raise ProfileError("invalid_structure", name)
-    if not points:
-        raise ProfileError("empty_profile", name)
-    parsed: dict[int, int] = {}
-    for raw_time, raw_value in points.items():
-        seconds = parse_time(raw_time)
-        if seconds in parsed:
-            raise ProfileError("duplicate_time", f"{name} / {format_time(seconds)}")
-        parsed[seconds] = _parse_brightness(raw_value, f"{name} / {raw_time}")
-    return {format_time(s): parsed[s] for s in sorted(parsed)}
-
-
-def validate_profiles(data: Any) -> dict[str, dict[str, int]]:
-    """Valide l'ensemble des profils {nom: {"HH:MM": 0-255}}."""
-    if not isinstance(data, dict):
-        raise ProfileError("invalid_structure", "{}")
-    if not data:
-        raise ProfileError("no_profile")
-    result: dict[str, dict[str, int]] = {}
-    for raw_name, points in data.items():
-        name = str(raw_name).strip()
-        if not name:
-            raise ProfileError("invalid_name", repr(raw_name))
-        if name in result:
-            raise ProfileError("invalid_name", name)
-        result[name] = validate_profile(name, points)
-    return result
-
-
-def profile_points(profile: dict[str, int]) -> list[tuple[int, int]]:
-    """Profil (déjà validé) -> liste triée de (secondes, luminosité)."""
-    return sorted((parse_time(t), int(v)) for t, v in profile.items())
+def smooth(ratio: float) -> float:
+    """Transition en S (sinusoïde) : 0 → 0, 0,5 → 0,5, 1 → 1."""
+    return 0.5 - 0.5 * math.cos(math.pi * ratio)
 
 
 @dataclass(frozen=True, slots=True)
-class CurveResult:
-    """Résultat d'un calcul de courbe."""
+class CompiledCurve:
+    """Courbe prête à évaluer : points triés (secondes, %)."""
 
-    exact: float  # valeur interpolée non arrondie
-    brightness: int  # valeur arrondie 0-255
-    previous: tuple[int, int]  # point (secondes, valeur) précédent
-    next: tuple[int, int]  # point (secondes, valeur) suivant
+    points: tuple[tuple[int, float], ...]
+    shape: Shape
+    wrap: Wrap
 
 
-def compute(points: list[tuple[int, int]], seconds: float) -> CurveResult:
-    """Interpolation linéaire à la seconde près entre le point précédent et le suivant.
+@dataclass(frozen=True, slots=True)
+class CurveValue:
+    """Valeur d'une courbe à un instant, avec le point précédent et le suivant."""
 
-    Entre le dernier point de la journée et le premier (la "nuit"), la valeur du
-    dernier point est maintenue : un profil qui finit à 0 reste éteint jusqu'au
-    premier point du lendemain.
-    """
+    value: float
+    previous: tuple[int, float]
+    next: tuple[int, float]
+
+
+# --------------------------------------------------------------- validation
+def _number(value: Any) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    if not math.isfinite(value):
+        return None
+    return float(value)
+
+
+def _intensity(value: Any, where: str, code: str = "invalid_intensity") -> float:
+    number = _number(value)
+    if number is None or not 0 <= number <= 100:
+        raise ProfileError(code, where)
+    return round(number, 1)
+
+
+def _integer(value: Any, where: str, code: str, low: int, high: int | None = None) -> int:
+    number = _number(value)
+    if number is None or not number.is_integer():
+        raise ProfileError(code, where)
+    number = int(number)
+    if number < low or (high is not None and number > high):
+        raise ProfileError(code, where)
+    return number
+
+
+def _validate_simple(curve: dict, where: str) -> dict:
+    sunrise = parse_time(curve.get("sunrise", ""))
+    sunset = parse_time(curve.get("sunset", ""))
+    ramp_min = _integer(curve.get("ramp_min"), where, "invalid_ramp", 1)
+    peak = _intensity(curve.get("peak"), where)
+    if peak <= 0:
+        raise ProfileError("invalid_intensity", where)
+    day = (sunset - sunrise) % SECONDS_PER_DAY
+    ramp = ramp_min * 60
+    if day == 0 or 2 * ramp > day:
+        raise ProfileError("invalid_ramp", where)
+
+    siesta = curve.get("siesta")
+    normalized_siesta = None
+    if siesta is not None:
+        if not isinstance(siesta, dict):
+            raise ProfileError("invalid_siesta", where)
+        try:
+            start = parse_time(siesta.get("start", ""))
+            end = parse_time(siesta.get("end", ""))
+        except ProfileError as err:
+            raise ProfileError("invalid_siesta", where) from err
+        level = _number(siesta.get("level"))
+        pos_start = (start - sunrise) % SECONDS_PER_DAY
+        pos_end = (end - sunrise) % SECONDS_PER_DAY
+        if (
+            level is None
+            or not 0 <= level < peak
+            or not ramp <= pos_start < pos_end <= day - ramp
+            or pos_end - pos_start < ramp
+        ):
+            raise ProfileError("invalid_siesta", where)
+        normalized_siesta = {
+            "start": format_time(start),
+            "end": format_time(end),
+            "level": round(level, 1),
+        }
+
+    return {
+        "mode": "simple",
+        "sunrise": format_time(sunrise),
+        "sunset": format_time(sunset),
+        "ramp_min": ramp_min,
+        "peak": peak,
+        "siesta": normalized_siesta,
+    }
+
+
+def _validate_points(curve: dict, where: str) -> dict:
+    points = curve.get("points")
+    if not isinstance(points, dict):
+        raise ProfileError("invalid_structure", where)
     if not points:
-        raise ProfileError("empty_profile")
+        raise ProfileError("empty_profile", where)
+    parsed: dict[int, float] = {}
+    for raw_time, raw_value in points.items():
+        seconds = parse_time(raw_time)
+        if seconds in parsed:
+            raise ProfileError("duplicate_time", f"{where} / {format_time(seconds)}")
+        parsed[seconds] = _intensity(raw_value, f"{where} / {raw_time}")
+    interpolation = curve.get("interpolation", "linear")
+    if interpolation not in ("linear", "smooth"):
+        raise ProfileError("invalid_mode", where)
+    return {
+        "mode": "points",
+        "points": {format_time(s): parsed[s] for s in sorted(parsed)},
+        "interpolation": interpolation,
+    }
+
+
+def _validate_night(curve: dict, where: str) -> dict:
+    level = _intensity(curve.get("level"), where)
+    min_level = _intensity(curve.get("min_level", 0), where)
+    if min_level > level:
+        raise ProfileError("invalid_intensity", where)
+    follow_phase = curve.get("follow_phase", True)
+    if not isinstance(follow_phase, bool):
+        raise ProfileError("invalid_structure", where)
+    ramp_min = _integer(curve.get("ramp_min", 30), where, "invalid_ramp", 0, 240)
+    return {
+        "mode": "night",
+        "level": level,
+        "min_level": min_level,
+        "follow_phase": follow_phase,
+        "ramp_min": ramp_min,
+    }
+
+
+_VALIDATORS = {
+    "simple": _validate_simple,
+    "points": _validate_points,
+    "night": _validate_night,
+}
+
+
+def validate_curve(curve: Any, where: str) -> dict:
+    """Valide une courbe et la renvoie normalisée."""
+    if not isinstance(curve, dict):
+        raise ProfileError("invalid_structure", where)
+    validator = _VALIDATORS.get(curve.get("mode"))
+    if validator is None:
+        raise ProfileError("invalid_mode", where)
+    return validator(curve, where)
+
+
+# -------------------------------------------------------------- compilation
+def _sorted_points(points: dict[int, float]) -> tuple[tuple[int, float], ...]:
+    return tuple(sorted((s % SECONDS_PER_DAY, v) for s, v in points.items()))
+
+
+def compile_curve(curve: dict) -> CompiledCurve:
+    """Compile une courbe validée de mode `simple` ou `points`."""
+    mode = curve["mode"]
+    if mode == "points":
+        return CompiledCurve(
+            points=tuple(sorted((parse_time(t), float(v)) for t, v in curve["points"].items())),
+            shape=curve.get("interpolation", "linear"),
+            wrap="hold",
+        )
+    if mode != "simple":
+        raise ProfileError("invalid_mode", mode)
+
+    sunrise = parse_time(curve["sunrise"])
+    sunset = parse_time(curve["sunset"])
+    day = (sunset - sunrise) % SECONDS_PER_DAY
+    ramp = curve["ramp_min"] * 60
+    peak = float(curve["peak"])
+    # positions dans la journée (depuis le lever), puis conversion en heure
+    timeline: dict[int, float] = {0: 0.0, ramp: peak}
+    siesta = curve.get("siesta")
+    if siesta:
+        start = (parse_time(siesta["start"]) - sunrise) % SECONDS_PER_DAY
+        end = (parse_time(siesta["end"]) - sunrise) % SECONDS_PER_DAY
+        level = float(siesta["level"])
+        half = ramp // 2
+        timeline.update({start: peak, start + half: level, end - half: level, end: peak})
+    timeline.update({day - ramp: peak, day: 0.0})
+    return CompiledCurve(
+        points=_sorted_points({sunrise + pos: v for pos, v in timeline.items()}),
+        shape="smooth",
+        wrap="cyclic",
+    )
+
+
+def compile_night(curve: dict, window: tuple[int, int] | None) -> CompiledCurve:
+    """Compile une courbe `night` : enveloppe 0-100 sur la fenêtre de nuit."""
+    if window is None:
+        return CompiledCurve(points=((0, 0.0),), shape="linear", wrap="hold")
+    start, end = window
+    length = (end - start) % SECONDS_PER_DAY
+    ramp = int(min(max(curve.get("ramp_min", 30) * 60, 60), length / 2))
+    return CompiledCurve(
+        points=_sorted_points(
+            {start: 0.0, start + ramp: 100.0, end - ramp: 100.0, end: 0.0}
+        ),
+        shape="smooth",
+        wrap="cyclic",
+    )
+
+
+# --------------------------------------------------------------- évaluation
+def _interpolate(
+    curve: CompiledCurve,
+    previous: tuple[int, float],
+    following: tuple[int, float],
+    elapsed: float,
+    span: float,
+) -> CurveValue:
+    ratio = elapsed / span if span else 0.0
+    if curve.shape == "smooth":
+        ratio = smooth(ratio)
+    value = previous[1] + (following[1] - previous[1]) * ratio
+    return CurveValue(value, previous, following)
+
+
+def evaluate(curve: CompiledCurve, seconds: float) -> CurveValue:
+    """Valeur de la courbe à `seconds` depuis minuit (modulo 24 h)."""
+    points = curve.points
     seconds = seconds % SECONDS_PER_DAY
     first, last = points[0], points[-1]
+    if len(points) == 1:
+        return CurveValue(first[1], first, first)
 
-    if len(points) == 1 or seconds < first[0] or seconds >= last[0]:
-        exact = float(last[1])
-        previous, following = last, first
-    else:
-        previous, following = first, last
-        for i in range(len(points) - 1):
-            if points[i][0] <= seconds < points[i + 1][0]:
-                previous, following = points[i], points[i + 1]
-                break
-        span = following[0] - previous[0]
-        ratio = (seconds - previous[0]) / span
-        exact = previous[1] + (following[1] - previous[1]) * ratio
+    for previous, following in zip(points, points[1:]):
+        if previous[0] <= seconds < following[0]:
+            return _interpolate(
+                curve, previous, following, seconds - previous[0], following[0] - previous[0]
+            )
 
-    brightness = max(0, min(255, math.floor(exact + 0.5)))
-    return CurveResult(exact, brightness, previous, following)
+    # entre le dernier point de la journée et le premier
+    if curve.wrap == "hold":
+        return CurveValue(last[1], last, first)
+    span = (first[0] - last[0]) % SECONDS_PER_DAY or SECONDS_PER_DAY
+    elapsed = (seconds - last[0]) % SECONDS_PER_DAY
+    return _interpolate(curve, last, first, elapsed, span)
+
+
+def night_window(curve: CompiledCurve) -> tuple[int, int] | None:
+    """Plus longue période cyclique où la courbe vaut 0, à la minute près.
+
+    Renvoie (première minute à 0, dernière minute à 0) en secondes, ou None si
+    la courbe ne s'éteint jamais ou est toujours éteinte.
+    """
+    dark = [evaluate(curve, m * 60).value == 0 for m in range(MINUTES_PER_DAY)]
+    if all(dark) or not any(dark):
+        return None
+    best_start, best_length = 0, 0
+    for minute in range(MINUTES_PER_DAY):
+        if dark[minute] and not dark[minute - 1]:
+            length = 0
+            while dark[(minute + length) % MINUTES_PER_DAY]:
+                length += 1
+            if length > best_length:
+                best_start, best_length = minute, length
+    end = (best_start + best_length - 1) % MINUTES_PER_DAY
+    return best_start * 60, end * 60

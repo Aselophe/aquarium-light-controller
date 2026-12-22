@@ -2,40 +2,105 @@
 
 from __future__ import annotations
 
-from homeassistant.config_entries import ConfigEntry
+from types import MappingProxyType
+from typing import TYPE_CHECKING
+
+from homeassistant.config_entries import ConfigEntry, ConfigSubentry
+from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import config_validation as cv, entity_registry as er
 from homeassistant.helpers.storage import Store
 
-from .const import DOMAIN, PLATFORMS, STORAGE_VERSION
-from .coordinator import AquariumLightCoordinator
+from .const import DOMAIN, STORAGE_VERSION, SUBENTRY_LAMP
+from .services import async_register_services
 
-type AquariumLightConfigEntry = ConfigEntry[AquariumLightCoordinator]
+if TYPE_CHECKING:
+    from .coordinator import AquariumCoordinator
+
+PLATFORMS = [Platform.NUMBER, Platform.SELECT, Platform.SENSOR, Platform.SWITCH]
+
+type AquariumConfigEntry = ConfigEntry["AquariumCoordinator"]
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: AquariumLightConfigEntry) -> bool:
-    """Configure l'intégration à partir d'une entrée de configuration."""
-    coordinator = AquariumLightCoordinator(hass, entry)
+async def async_setup(hass: HomeAssistant, config: dict) -> bool:
+    """Enregistre les services de l'intégration."""
+    async_register_services(hass)
+    return True
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: AquariumConfigEntry) -> bool:
+    """Configure un aquarium."""
+    from .coordinator import AquariumCoordinator  # import paresseux : modules purs testables seuls
+
+    coordinator = AquariumCoordinator(hass, entry)
     await coordinator.async_load()
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator
+    entry.async_on_unload(coordinator.async_shutdown)
+    # abonné permanent : les lampes sont pilotées même si toutes les entités sont désactivées
+    entry.async_on_unload(coordinator.async_add_listener(lambda: None))
 
+    _async_remove_stale_entities(hass, entry)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
     return True
 
 
-async def _async_update_listener(
-    hass: HomeAssistant, entry: AquariumLightConfigEntry
-) -> None:
-    """Options modifiées : mise à jour à chaud, sans recharger l'intégration."""
-    await entry.runtime_data.async_options_updated()
+def _async_remove_stale_entities(hass: HomeAssistant, entry: AquariumConfigEntry) -> None:
+    """Supprime les entités d'anciens canaux ou lampes (après une reconfiguration)."""
+    from .entity import expected_unique_ids
+
+    expected = expected_unique_ids(entry.runtime_data)
+    registry = er.async_get(hass)
+    for reg_entry in er.async_entries_for_config_entry(registry, entry.entry_id):
+        if reg_entry.unique_id not in expected:
+            registry.async_remove(reg_entry.entity_id)
 
 
-async def async_unload_entry(hass: HomeAssistant, entry: AquariumLightConfigEntry) -> bool:
-    """Décharge l'intégration."""
+async def _async_update_listener(hass: HomeAssistant, entry: AquariumConfigEntry) -> None:
+    """Options ou lampes modifiées : rechargement de l'aquarium."""
+    hass.config_entries.async_schedule_reload(entry.entry_id)
+
+
+async def async_unload_entry(hass: HomeAssistant, entry: AquariumConfigEntry) -> bool:
+    """Décharge un aquarium."""
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
 
 
-async def async_remove_entry(hass: HomeAssistant, entry: AquariumLightConfigEntry) -> None:
-    """Supprime les données persistées quand l'intégration est supprimée."""
+async def async_remove_entry(hass: HomeAssistant, entry: AquariumConfigEntry) -> None:
+    """Supprime l'état stocké quand l'aquarium est supprimé."""
     await Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}").async_remove()
+
+
+async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Version 1 (une lampe, profils 0-255) → version 2 (aquarium + sous-entrée lampe)."""
+    if entry.version > 2:
+        return False
+    if entry.version == 1:
+        from .migration import V1_LIGHT_ENTITY, migrate_v1
+
+        light = entry.options.get(V1_LIGHT_ENTITY, entry.data[V1_LIGHT_ENTITY])
+        state = hass.states.get(light)
+        light_name = state.name if state is not None else "Lampe"
+        options, title, lamp = migrate_v1(entry.data, entry.options, light_name)
+        hass.config_entries.async_add_subentry(
+            entry,
+            ConfigSubentry(
+                data=MappingProxyType(lamp),
+                subentry_type=SUBENTRY_LAMP,
+                title=title,
+                unique_id=None,
+            ),
+        )
+        hass.config_entries.async_update_entry(
+            entry, data={}, options=options, version=2, unique_id=None
+        )
+        registry = er.async_get(hass)
+        old_sensor = registry.async_get_entity_id(
+            "sensor", DOMAIN, f"{entry.entry_id}_calculated_brightness"
+        )
+        if old_sensor is not None:
+            registry.async_remove(old_sensor)
+    return True

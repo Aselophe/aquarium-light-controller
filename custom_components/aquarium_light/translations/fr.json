@@ -2,97 +2,329 @@
   "config": {
     "step": {
       "user": {
-        "title": "Aquarium Light Controller",
-        "description": "Choisissez la lampe d'aquarium à piloter. Trois profils (Normal, Entretien, Anti-algues) sont créés par défaut et modifiables ensuite dans les options de l'intégration.",
+        "title": "Nouvel aquarium",
+        "description": "Donnez un nom à l'aquarium et choisissez le type d'eau : il fournit des programmes de départ adaptés, modifiables ensuite.",
         "data": {
-          "light_entity": "Lampe de l'aquarium"
+          "name": "Nom de l'aquarium",
+          "water_type": "Type d'eau"
+        }
+      },
+      "lamp": {
+        "title": "Lampe",
+        "description": "Choisissez une ou plusieurs entités `light` qui forment cette lampe (par exemple une entité par canal, ou une seule entité couleur).",
+        "data": {
+          "lamp_name": "Nom de la lampe",
+          "lights": "Entités lumière"
+        }
+      },
+      "channel": {
+        "title": "Canal {index}",
+        "description": "**{entity}** – composante **{component}**. Choisissez le rôle de ce canal : il suivra la courbe de ce rôle dans le programme. « Non utilisé » ignore cette composante.",
+        "data": {
+          "role": "Rôle",
+          "scale": "Coefficient",
+          "offset_min": "Décalage horaire"
         },
         "data_description": {
-          "light_entity": "Entité du domaine light, par exemple light.aquarium_lampe."
-        }
-      }
-    },
-    "abort": {
-      "already_configured": "Cette lampe est déjà pilotée par Aquarium Light Controller."
-    }
-  },
-  "options": {
-    "step": {
-      "init": {
-        "title": "Options de l'aquarium",
-        "description": "Que souhaitez-vous modifier ?",
-        "menu_options": {
-          "edit_json": "Éditer les profils (JSON)",
-          "add_point": "Ajouter ou modifier un point horaire",
-          "remove_point": "Supprimer des points horaires",
-          "light": "Changer la lampe pilotée"
-        }
-      },
-      "edit_json": {
-        "title": "Éditer les profils",
-        "description": "Format : {\"Nom du profil\": {\"HH:MM\": luminosité 0-255, ...}, ...}. Entre le dernier point de la journée et le premier, la valeur du dernier point est maintenue. Supprimez un profil en retirant son bloc, créez-en un en ajoutant un nouveau bloc.",
-        "data": {
-          "profiles_json": "Profils (JSON)"
-        }
-      },
-      "add_point": {
-        "title": "Ajouter ou modifier un point horaire",
-        "description": "Choisissez un profil existant ou tapez un nouveau nom pour créer un profil. Si l'heure existe déjà dans le profil, sa luminosité est remplacée.",
-        "data": {
-          "profile_name": "Profil",
-          "point_time": "Heure (HH:MM)",
-          "point_brightness": "Luminosité (0-255)"
-        }
-      },
-      "remove_point": {
-        "title": "Supprimer des points horaires",
-        "description": "Cochez les points à supprimer. Un profil qui n'a plus aucun point est supprimé.",
-        "data": {
-          "points": "Points"
-        }
-      },
-      "light": {
-        "title": "Lampe pilotée",
-        "description": "Choisissez la lampe que le cycle automatique doit commander.",
-        "data": {
-          "light_entity": "Lampe de l'aquarium"
+          "scale": "Pourcentage de la courbe appliqué à ce canal.",
+          "offset_min": "Minutes : positif = plus tard, négatif = plus tôt."
         }
       }
     },
     "error": {
-      "invalid_json": "JSON invalide ({detail}).",
-      "invalid_structure": "Structure invalide : chaque profil doit être un objet {\"HH:MM\": luminosité} ({detail}).",
-      "invalid_time": "Heure invalide : « {detail} ». Format attendu HH:MM entre 00:00 et 23:59.",
-      "invalid_brightness": "Luminosité invalide ({detail}) : entier attendu entre 0 et 255.",
-      "duplicate_time": "Heure en double ({detail}).",
-      "empty_profile": "Le profil « {detail} » ne contient aucun point horaire.",
-      "invalid_name": "Nom de profil invalide ou en double {detail}.",
-      "no_profile": "Au moins un profil est nécessaire.",
-      "already_configured": "Cette lampe est déjà pilotée par une autre instance."
+      "no_light": "Choisissez au moins une entité lumière.",
+      "light_unavailable": "Une entité est indisponible ou introuvable : son mode couleur ne peut pas être détecté.",
+      "light_in_use": "Une de ces entités est déjà utilisée par une autre lampe.",
+      "no_channel": "Au moins un canal doit avoir un rôle.",
+      "invalid_name": "Nom invalide."
     }
   },
   "entity": {
     "select": {
       "active_profile": {
-        "name": "Profil de courbe"
+        "name": "Programme"
+      },
+      "lamp_program": {
+        "name": "Programme de la lampe",
+        "state": {
+          "follow": "Suivre l'aquarium"
+        }
       }
     },
     "switch": {
       "auto_cycle": {
         "name": "Cycle automatique"
+      },
+      "maintenance": {
+        "name": "Maintenance",
+        "state_attributes": {
+          "fin": {
+            "name": "Fin"
+          }
+        }
+      }
+    },
+    "number": {
+      "max_intensity": {
+        "name": "Intensité max"
       }
     },
     "sensor": {
-      "calculated_brightness": {
-        "name": "Luminosité calculée",
-        "state_attributes": {
-          "profil_actif": { "name": "Profil actif" },
-          "valeur_exacte": { "name": "Valeur exacte" },
-          "point_precedent": { "name": "Point précédent" },
-          "point_suivant": { "name": "Point suivant" },
-          "cycle_automatique": { "name": "Cycle automatique" },
-          "derniere_valeur_envoyee": { "name": "Dernière valeur envoyée" },
-          "lampe": { "name": "Lampe" }
+      "phase": {
+        "name": "Phase",
+        "state": {
+          "night": "Nuit",
+          "sunrise": "Lever",
+          "day": "Jour",
+          "siesta": "Sieste",
+          "sunset": "Coucher",
+          "maintenance": "Maintenance",
+          "off": "Cycle arrêté"
+        }
+      },
+      "maintenance_end": {
+        "name": "Fin de maintenance"
+      },
+      "channel_intensity": {
+        "name": "Intensité {role}"
+      }
+    }
+  },
+  "exceptions": {
+    "unknown_program": {
+      "message": "Programme inconnu : {program}"
+    },
+    "aquarium_not_loaded": {
+      "message": "Aquarium introuvable ou non chargé : {aquarium}"
+    }
+  },
+  "config_subentries": {
+    "lamp": {
+      "initiate_flow": {
+        "user": "Ajouter une lampe",
+        "reconfigure": "Reconfigurer la lampe"
+      },
+      "entry_type": "Lampe",
+      "step": {
+        "lamp": {
+          "title": "Lampe",
+          "description": "Choisissez une ou plusieurs entités `light` qui forment cette lampe (par exemple une entité par canal, ou une seule entité couleur).",
+          "data": {
+            "lamp_name": "Nom de la lampe",
+            "lights": "Entités lumière"
+          }
+        },
+        "channel": {
+          "title": "Canal {index}",
+          "description": "**{entity}** – composante **{component}**. Choisissez le rôle de ce canal : il suivra la courbe de ce rôle dans le programme. « Non utilisé » ignore cette composante.",
+          "data": {
+            "role": "Rôle",
+            "scale": "Coefficient",
+            "offset_min": "Décalage horaire"
+          },
+          "data_description": {
+            "scale": "Pourcentage de la courbe appliqué à ce canal.",
+            "offset_min": "Minutes : positif = plus tard, négatif = plus tôt."
+          }
+        }
+      },
+      "error": {
+        "no_light": "Choisissez au moins une entité lumière.",
+        "light_unavailable": "Une entité est indisponible ou introuvable : son mode couleur ne peut pas être détecté.",
+        "light_in_use": "Une de ces entités est déjà utilisée par une autre lampe.",
+        "no_channel": "Au moins un canal doit avoir un rôle."
+      }
+    }
+  },
+  "selector": {
+    "role": {
+      "options": {
+        "white": "Blanc",
+        "blue": "Bleu",
+        "actinic": "Actinique",
+        "red": "Rouge",
+        "green": "Vert",
+        "uv": "UV",
+        "moon": "Lune (nuit)",
+        "none": "Non utilisé"
+      }
+    },
+    "water_type": {
+      "options": {
+        "freshwater": "Eau douce",
+        "saltwater": "Eau de mer"
+      }
+    },
+    "curve_mode": {
+      "options": {
+        "simple": "Simple (lever / coucher)",
+        "points": "Points manuels",
+        "night": "Lumière de nuit",
+        "delete": "Supprimer cette courbe"
+      }
+    },
+    "interpolation": {
+      "options": {
+        "linear": "Linéaire",
+        "smooth": "Douce (en S)"
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Réglages de l'aquarium",
+        "menu_options": {
+          "edit_curve": "Modifier une courbe",
+          "add_program": "Ajouter un programme",
+          "rename_program": "Renommer un programme",
+          "delete_program": "Supprimer un programme",
+          "maintenance": "Maintenance",
+          "settings": "Réglages généraux",
+          "edit_json": "Édition avancée (JSON)"
+        }
+      },
+      "add_program": {
+        "title": "Ajouter un programme",
+        "data": {
+          "name": "Nom",
+          "copy_from": "Copier depuis (facultatif)"
+        }
+      },
+      "rename_program": {
+        "title": "Renommer un programme",
+        "data": {
+          "program": "Programme",
+          "new_name": "Nouveau nom"
+        }
+      },
+      "delete_program": {
+        "title": "Supprimer un programme",
+        "data": {
+          "program": "Programme"
+        }
+      },
+      "edit_curve": {
+        "title": "Modifier une courbe",
+        "description": "Choisissez le programme, le rôle (canal) et le type de courbe.",
+        "data": {
+          "program": "Programme",
+          "role": "Rôle",
+          "mode": "Type de courbe"
+        }
+      },
+      "curve_simple": {
+        "title": "Courbe simple – {program} / {role}",
+        "description": "Lever et coucher progressifs, comme le soleil. La sieste baisse la lumière en milieu de journée.",
+        "data": {
+          "sunrise": "Lever",
+          "sunset": "Coucher",
+          "ramp_min": "Durée des transitions",
+          "peak": "Intensité max",
+          "siesta": "Sieste",
+          "siesta_start": "Début de la sieste",
+          "siesta_end": "Fin de la sieste",
+          "siesta_level": "Intensité pendant la sieste"
+        }
+      },
+      "curve_points": {
+        "title": "Points manuels – {program} / {role}",
+        "description": "Points au format JSON : {{\"HH:MM\": intensité en %}}. Entre le dernier et le premier point, la valeur du dernier point est maintenue.",
+        "data": {
+          "points_json": "Points",
+          "interpolation": "Transition entre les points"
+        }
+      },
+      "curve_night": {
+        "title": "Lumière de nuit – {program} / {role}",
+        "description": "Allumée entre le coucher et le lever de la courbe principale. Avec « suivre la lune », l'intensité va du minimum (nouvelle lune) au niveau choisi (pleine lune).",
+        "data": {
+          "level": "Intensité (pleine lune)",
+          "min_level": "Intensité minimale (nouvelle lune)",
+          "follow_phase": "Suivre la phase de la lune",
+          "ramp_min": "Durée des transitions"
+        }
+      },
+      "edit_json": {
+        "title": "Édition avancée",
+        "description": "Tous les programmes au format JSON : {{programme: {{rôle: courbe}}}}.",
+        "data": {
+          "programs_json": "Programmes"
+        }
+      },
+      "maintenance": {
+        "title": "Maintenance",
+        "description": "Lumière fixe pendant l'entretien, puis retour automatique au programme.",
+        "data": {
+          "maintenance_level": "Intensité",
+          "maintenance_duration": "Durée (0 = jusqu'à l'arrêt manuel)"
+        }
+      },
+      "settings": {
+        "title": "Réglages généraux",
+        "data": {
+          "water_type": "Type d'eau",
+          "update_interval": "Fréquence de mise à jour",
+          "reset_programs": "Remplacer les programmes par ceux du type d'eau"
+        }
+      }
+    },
+    "error": {
+      "invalid_json": "JSON invalide.",
+      "invalid_structure": "Structure invalide.",
+      "invalid_mode": "Type de courbe ou de transition inconnu.",
+      "invalid_time": "Heure invalide (format HH:MM).",
+      "invalid_intensity": "Intensité invalide (0 à 100 %, minimum ≤ niveau).",
+      "duplicate_time": "Deux points ont la même heure.",
+      "empty_profile": "Le programme ou la courbe est vide.",
+      "invalid_ramp": "Durée de transition invalide : le lever et le coucher doivent être différents et la journée doit durer au moins deux transitions.",
+      "invalid_siesta": "Sieste invalide : elle doit être comprise dans la journée (après le lever et avant le coucher), durer au moins une transition, et être moins forte que l'intensité max.",
+      "invalid_name": "Nom invalide ou déjà utilisé.",
+      "no_profile": "Il faut au moins un programme.",
+      "no_main_curve": "Un programme doit garder au moins une courbe de jour (la lumière de nuit en dépend).",
+      "last_program": "Impossible de supprimer le dernier programme."
+    }
+  },
+  "services": {
+    "start_maintenance": {
+      "name": "Démarrer la maintenance",
+      "description": "Lumière fixe pour l'entretien, puis retour automatique au programme.",
+      "fields": {
+        "aquarium": {
+          "name": "Aquarium",
+          "description": "Aquarium concerné."
+        },
+        "duration_min": {
+          "name": "Durée",
+          "description": "Minutes avant le retour automatique (0 = jusqu'à l'arrêt). Par défaut : réglage de l'aquarium."
+        },
+        "level": {
+          "name": "Intensité",
+          "description": "Intensité en %. Par défaut : réglage de l'aquarium."
+        }
+      }
+    },
+    "stop_maintenance": {
+      "name": "Arrêter la maintenance",
+      "description": "Retour au programme.",
+      "fields": {
+        "aquarium": {
+          "name": "Aquarium",
+          "description": "Aquarium concerné."
+        }
+      }
+    },
+    "set_program": {
+      "name": "Changer de programme",
+      "description": "Active un programme de l'aquarium.",
+      "fields": {
+        "aquarium": {
+          "name": "Aquarium",
+          "description": "Aquarium concerné."
+        },
+        "program": {
+          "name": "Programme",
+          "description": "Nom du programme."
         }
       }
     }
